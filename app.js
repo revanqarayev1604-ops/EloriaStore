@@ -1,0 +1,980 @@
+import { createClient } from './vendor/supabase.js';
+
+const SUPABASE_URL = 'https://kwcjbinljxejtkeuudqd.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_oTEYHVNp5lskVXoJ6_73HQ_ohc1DDsX';
+const sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+
+/* ---------- constants ---------- */
+const STATUSES = ['Təhvilə hazır', 'Kuryerdə', 'Yolda', 'Çatdırıldı', 'Qaytarıldı', 'Ləğv edildi'];
+const PENDING = ['Təhvilə hazır', 'Kuryerdə', 'Yolda'];
+const VOID = ['Qaytarıldı', 'Ləğv edildi'];
+const PACKAGES = ['Paket', 'Standart', 'KQT', 'KQT+'];
+const EXPENSE_TYPES = ['Reklam', 'Qablaşdırma', 'Çatdırılma', 'Nəqliyyat', 'İcarə və kommunal', 'Vergi', 'Digər'];
+const MONTHS = ['Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'İyun', 'İyul', 'Avqust', 'Sentyabr', 'Oktyabr', 'Noyabr', 'Dekabr'];
+const DEFAULT_FEES = { 'Bank kartı': 1.5, 'Kredit': 1.5, 'Taksit 3 ay': 1.5, 'Taksit 6 ay': 4.0, 'Taksit 12 ay': 6.0, 'Taksit 18 ay': 8.2, 'Taksit 24 ay': 10.2 };
+const DEFAULT_TIERS = [
+  { min: 0, Paket: 0, Standart: 0, KQT: 0, 'KQT+': 0 },
+  { min: 10, Paket: 1, Standart: 2, KQT: 7, 'KQT+': 12 },
+  { min: 50, Paket: 2, Standart: 5, KQT: 11, 'KQT+': 15 }
+];
+
+/* ---------- state ---------- */
+const S = {
+  session: null, user: null, loading: true,
+  settings: null, categories: [], products: [], sales: [], expenses: [],
+  view: 'panel', period: 'month', customMonth: null,
+  orderFilter: 'all', orderMonth: 'all', orderSearch: '',
+  productSearch: '', productCat: 'all', showArchived: false,
+  installPrompt: null
+};
+
+/* ---------- helpers ---------- */
+const $app = document.getElementById('app');
+const $sheet = document.getElementById('sheet-root');
+
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  if (attrs) for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'style') el.style.cssText = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (k === 'html') el.innerHTML = v; // only used with static icon SVG
+    else if (k === 'value') el.value = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of kids.flat(Infinity)) {
+    if (c == null || c === false) continue;
+    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return el;
+}
+const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+function money(n, opts = {}) {
+  const v = Number(n) || 0;
+  const neg = v < 0;
+  const [i, d] = Math.abs(v).toFixed(opts.dec ?? 2).split('.');
+  const ii = i.replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');
+  return (neg ? '−' : '') + ii + (d ? ',' + d : '') + '\u00a0₼';
+}
+const pct = (n) => (n == null || !isFinite(n)) ? '—' : (Math.round(n * 1000) / 10).toString().replace('.', ',') + '%';
+const intf = (n) => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');
+const num = (v) => { const n = parseFloat(String(v ?? '').replace(',', '.')); return isFinite(n) ? n : null; };
+function localISO(d = new Date()) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function fmtDate(iso) { if (!iso) return ''; const [y, m, d] = iso.split('-'); return `${d}.${m}.${y}`; }
+function parseISO(iso) { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); }
+function addDays(iso, n) { const d = parseISO(iso); d.setDate(d.getDate() + n); return localISO(d); }
+function initials(name) { return (name || '?').replace(/[^\p{L}\p{N} ]/gu, '').split(' ').filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '#'; }
+function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2600); }
+function errText(e) {
+  const m = (e && (e.message || e.error_description)) || String(e);
+  if (/Invalid login credentials/i.test(m)) return 'Email və ya parol yanlışdır.';
+  if (/Email not confirmed/i.test(m)) return 'Email təsdiqlənməyib. Poçtundakı linkə bas.';
+  if (/already registered/i.test(m)) return 'Bu email ilə artıq hesab var. Daxil ol.';
+  if (/Password should be/i.test(m)) return 'Parol ən azı 6 simvol olmalıdır.';
+  if (/rate limit/i.test(m)) return 'Çox cəhd oldu. Bir az sonra yenidən yoxla.';
+  if (/Failed to fetch|NetworkError/i.test(m)) return 'İnternet bağlantısı yoxdur.';
+  return m;
+}
+
+const ICONS = {
+  home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>',
+  orders: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>',
+  box: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/></svg>',
+  more: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  wallet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7H5a2 2 0 0 1 0-4h13v4"/><path d="M3 5v14a2 2 0 0 0 2 2h15V7"/><circle cx="16" cy="14" r="1.5"/></svg>',
+  calc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8M8 11h.01M12 11h.01M16 11h.01M8 15h.01M12 15h.01M16 15h.01M8 19h8"/></svg>',
+  gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+  close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+  search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>',
+  chev: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 18 6-6-6-6"/></svg>'
+};
+const icon = (name, cls) => h('span', { class: cls || 'ico', html: ICONS[name], style: 'display:inline-grid' });
+
+/* ---------- money rules ---------- */
+const fees = () => ({ ...DEFAULT_FEES, ...(S.settings?.payment_fees || {}) });
+const tiers = () => (S.settings?.delivery_tiers?.length ? S.settings.delivery_tiers : DEFAULT_TIERS).slice().sort((a, b) => a.min - b.min);
+function deliveryFee(revenue, pkg) {
+  let fee = 0;
+  for (const t of tiers()) if (revenue >= Number(t.min)) fee = Number(t[pkg] ?? 0);
+  return fee;
+}
+function estDeduction(revenue, commissionPct, method, pkg) {
+  const f = fees()[method] ?? 1.5;
+  return round2(revenue * (Number(commissionPct) || 0) / 100 + revenue * f / 100 + deliveryFee(revenue, pkg));
+}
+const productById = (id) => S.products.find((p) => p.id === id);
+function saleCalc(s) {
+  const p = productById(s.product_id) || {};
+  const revenue = round2(s.qty * s.unit_price);
+  const est = estDeduction(revenue, p.commission_pct, s.payment_method, p.package_type || 'Paket');
+  const ded = s.actual_deduction != null ? Number(s.actual_deduction) : est;
+  const payout = round2(revenue - ded);
+  const cost = round2(s.qty * (Number(p.purchase_price) || 0));
+  const over = s.actual_deduction != null ? round2(Number(s.actual_deduction) - est) : 0;
+  return { revenue, est, ded, payout, cost, profit: round2(payout - cost), over, product: p };
+}
+function soldQty(productId) {
+  return S.sales.filter((s) => s.product_id === productId && !VOID.includes(s.status)).reduce((t, s) => t + s.qty, 0);
+}
+function stockOf(p) { return (p.purchased_qty || 0) - soldQty(p.id); }
+function stockStatus(p) {
+  const st = stockOf(p);
+  if (st <= 0) return { label: 'Bitib', cls: 'bad' };
+  if (p.min_stock != null && st <= p.min_stock) return { label: 'Azalır', cls: 'warn' };
+  return { label: 'Normal', cls: 'ok' };
+}
+function unitEconomics(p, method = 'Bank kartı') {
+  const sale = Number(p.sale_price) || 0;
+  const ded = estDeduction(sale, p.commission_pct, method, p.package_type || 'Paket');
+  const profit = round2(sale - ded - (Number(p.purchase_price) || 0));
+  return { ded, profit, margin: sale ? profit / sale : null };
+}
+function statusPill(st) {
+  const cls = st === 'Çatdırıldı' ? 'ok' : VOID.includes(st) ? 'bad' : 'warn';
+  return h('span', { class: 'pill ' + cls }, st);
+}
+function nextSku() {
+  let max = 0;
+  for (const p of S.products) { const m = /(\d+)$/.exec(p.sku || ''); if (m) max = Math.max(max, Number(m[1])); }
+  return 'PRD-' + String(max + 1).padStart(3, '0');
+}
+
+/* ---------- data ---------- */
+async function loadAll() {
+  const [st, cats, prods, sales, exps] = await Promise.all([
+    sb.from('settings').select('*').maybeSingle(),
+    sb.from('categories').select('*').order('name'),
+    sb.from('products').select('*').order('sku'),
+    sb.from('sales').select('*').order('date', { ascending: false }).order('created_at', { ascending: false }),
+    sb.from('expenses').select('*').order('date', { ascending: false }).order('created_at', { ascending: false })
+  ]);
+  for (const r of [st, cats, prods, sales, exps]) if (r.error) throw r.error;
+  S.settings = st.data;
+  S.categories = cats.data;
+  S.products = prods.data.map(normProduct);
+  S.sales = sales.data.map(normSale);
+  S.expenses = exps.data.map((e) => ({ ...e, amount: Number(e.amount) }));
+}
+function normProduct(p) { return { ...p, purchase_price: Number(p.purchase_price), sale_price: Number(p.sale_price), commission_pct: Number(p.commission_pct) }; }
+function normSale(s) { return { ...s, unit_price: Number(s.unit_price), actual_deduction: s.actual_deduction == null ? null : Number(s.actual_deduction) }; }
+async function run(fn, okMsg) {
+  try { const r = await fn(); if (okMsg) toast(okMsg); return r; }
+  catch (e) { toast(errText(e)); throw e; }
+}
+
+/* ---------- auth ---------- */
+function renderAuth(mode = 'login', msg) {
+  const email = h('input', { class: 'input', type: 'email', autocomplete: 'email', placeholder: 'email@nümunə.az', required: true });
+  const pass = h('input', { class: 'input', type: 'password', autocomplete: mode === 'login' ? 'current-password' : 'new-password', placeholder: 'Ən azı 6 simvol', required: true, minlength: '6' });
+  const err = h('div', { class: 'error hidden' });
+  const info = msg ? h('div', { class: 'note info' }, msg) : null;
+  const btn = h('button', { class: 'btn primary block', type: 'submit' }, mode === 'login' ? 'Daxil ol' : mode === 'signup' ? 'Qeydiyyatdan keç' : 'Linki göndər');
+  const form = h('form', {
+    onsubmit: async (ev) => {
+      ev.preventDefault(); err.classList.add('hidden'); btn.disabled = true;
+      try {
+        if (mode === 'login') {
+          const { error } = await sb.auth.signInWithPassword({ email: email.value.trim(), password: pass.value });
+          if (error) throw error;
+        } else if (mode === 'signup') {
+          const { data, error } = await sb.auth.signUp({ email: email.value.trim(), password: pass.value, options: { emailRedirectTo: location.origin + location.pathname } });
+          if (error) throw error;
+          if (!data.session) return renderAuth('login', 'Hesab yaradıldı. Poçtuna təsdiq linki göndərdik: linkə bas, sonra bura qayıdıb daxil ol.');
+        } else {
+          const { error } = await sb.auth.resetPasswordForEmail(email.value.trim(), { redirectTo: location.origin + location.pathname });
+          if (error) throw error;
+          return renderAuth('login', 'Parolu yeniləmək üçün poçtuna link göndərdik.');
+        }
+      } catch (e) { err.textContent = errText(e); err.classList.remove('hidden'); }
+      finally { btn.disabled = false; }
+    }
+  },
+    info,
+    h('div', { class: 'field' }, h('label', null, 'Email'), email),
+    mode !== 'reset' ? h('div', { class: 'field' }, h('label', null, 'Parol'), pass) : null,
+    err, btn
+  );
+  $app.replaceChildren(h('div', { class: 'auth' }, h('div', { class: 'auth-card' },
+    h('div', { class: 'logo-mark' }, 'S'),
+    h('h1', null, mode === 'login' ? 'Xoş gəldin' : mode === 'signup' ? 'Hesab yarat' : 'Parolu unutdum'),
+    h('p', { class: 'muted' }, 'Birmarket satışların, məhsulların və mənfəətin bir yerdə.'),
+    form,
+    h('div', { class: 'auth-switch' },
+      mode === 'login' ? [h('button', { class: 'link', type: 'button', onclick: () => renderAuth('signup') }, 'Hesab yarat'), ' · ', h('button', { class: 'link', type: 'button', onclick: () => renderAuth('reset') }, 'Parolu unutdum')]
+        : h('button', { class: 'link', type: 'button', onclick: () => renderAuth('login') }, 'Artıq hesabım var')
+    )
+  )));
+}
+function renderNewPassword() {
+  const pass = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', minlength: '6', required: true });
+  const err = h('div', { class: 'error hidden' });
+  $app.replaceChildren(h('div', { class: 'auth' }, h('div', { class: 'auth-card' },
+    h('div', { class: 'logo-mark' }, 'S'), h('h1', null, 'Yeni parol'),
+    h('form', {
+      onsubmit: async (ev) => {
+        ev.preventDefault();
+        const { error } = await sb.auth.updateUser({ password: pass.value });
+        if (error) { err.textContent = errText(error); err.classList.remove('hidden'); return; }
+        toast('Parol yeniləndi'); boot();
+      }
+    }, h('div', { class: 'field' }, h('label', null, 'Yeni parol'), pass), err, h('button', { class: 'btn primary block' }, 'Yadda saxla'))
+  )));
+}
+
+/* ---------- shell ---------- */
+const NAV = [
+  { id: 'panel', label: 'Panel', icon: 'home' },
+  { id: 'orders', label: 'Sifarişlər', icon: 'orders' },
+  { id: 'products', label: 'Məhsullar', icon: 'box' },
+  { id: 'expenses', label: 'Xərclər', icon: 'wallet' },
+  { id: 'calc', label: 'Kalkulyator', icon: 'calc' },
+  { id: 'settings', label: 'Ayarlar', icon: 'gear' }
+];
+function go(view) { S.view = view; location.hash = view; render(); window.scrollTo(0, 0); }
+function render() {
+  if (!S.user) return;
+  const views = { panel: viewPanel, orders: viewOrders, products: viewProducts, expenses: viewExpenses, calc: viewCalc, settings: viewSettings, more: viewMore };
+  const content = (views[S.view] || viewPanel)();
+  const side = h('aside', { class: 'sidebar' },
+    h('div', { class: 'brand' }, h('div', { class: 'logo-mark' }, 'S'), 'Satıcı'),
+    h('button', { class: 'side-btn side-sell', onclick: () => openSaleSheet() }, icon('plus'), 'Satış et'),
+    NAV.map((n) => h('button', { class: 'side-btn' + (S.view === n.id ? ' active' : ''), onclick: () => go(n.id) }, icon(n.icon), n.label)),
+    h('div', { class: 'side-foot' }, S.user.email)
+  );
+  const moreActive = ['expenses', 'calc', 'settings', 'more'].includes(S.view);
+  const bottom = h('nav', { class: 'bottom-nav', 'aria-label': 'Əsas menyu' },
+    h('button', { class: 'nav-btn' + (S.view === 'panel' ? ' active' : ''), onclick: () => go('panel') }, icon('home'), 'Panel'),
+    h('button', { class: 'nav-btn' + (S.view === 'orders' ? ' active' : ''), onclick: () => go('orders') }, icon('orders'), 'Sifarişlər'),
+    h('div', { class: 'fab-wrap' }, h('button', { class: 'fab', 'aria-label': 'Satış et', onclick: () => openSaleSheet() }, icon('plus'))),
+    h('button', { class: 'nav-btn' + (S.view === 'products' ? ' active' : ''), onclick: () => go('products') }, icon('box'), 'Məhsullar'),
+    h('button', { class: 'nav-btn' + (moreActive ? ' active' : ''), onclick: () => go('more') }, icon('more'), 'Daha çox')
+  );
+  $app.replaceChildren(h('div', { class: 'shell' }, side, h('main', { class: 'main' }, content), bottom));
+}
+function topbar(title, action) { return h('div', { class: 'topbar' }, h('h1', null, title), action || null); }
+
+/* ---------- sheet ---------- */
+function openSheet(title, body, opts = {}) {
+  const close = () => { $sheet.replaceChildren(); document.body.style.overflow = ''; opts.onClose && opts.onClose(); };
+  const sheet = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, onclick: (e) => e.stopPropagation() },
+    h('div', { class: 'sheet-handle' }),
+    h('div', { class: 'sheet-head' }, h('h2', null, title), h('button', { class: 'icon-btn', 'aria-label': 'Bağla', onclick: close }, icon('close'))),
+    body
+  );
+  const back = h('div', { class: 'sheet-backdrop', onclick: close }, sheet);
+  $sheet.replaceChildren(back);
+  document.body.style.overflow = 'hidden';
+  const first = sheet.querySelector('input:not([type=hidden]), select');
+  if (first && opts.focus !== false && window.matchMedia('(min-width: 900px)').matches) first.focus();
+  return close;
+}
+function field(label, input, hint) { return h('div', { class: 'field' }, h('label', null, label), input, hint ? h('div', { class: 'small muted' }, hint) : null); }
+function select(options, value, attrs = {}) {
+  return h('select', { class: 'input', ...attrs }, options.map((o) => {
+    const [v, l] = Array.isArray(o) ? o : [o, o];
+    const opt = h('option', { value: v }, l); if (String(v) === String(value)) opt.selected = true; return opt;
+  }));
+}
+function confirmSheet(title, text, okLabel, onOk) {
+  const close = openSheet(title, h('div', null,
+    h('p', { class: 'muted', style: 'margin-top:0' }, text),
+    h('div', { class: 'btn-row' }, h('button', { class: 'btn', onclick: () => close() }, 'İmtina'), h('button', { class: 'btn danger', onclick: async () => { close(); await onOk(); } }, okLabel))
+  ));
+}
+
+/* ---------- period ---------- */
+function periodRange(period = S.period) {
+  const today = localISO();
+  const d = new Date();
+  if (period === 'today') return { from: today, to: today, label: 'Bu gün', prev: { from: addDays(today, -1), to: addDays(today, -1) } };
+  if (period === 'week') {
+    const dow = (d.getDay() + 6) % 7; const from = addDays(today, -dow);
+    return { from, to: addDays(from, 6), label: 'Bu həftə', prev: { from: addDays(from, -7), to: addDays(from, -1) } };
+  }
+  if (period === 'month' || period === 'custom') {
+    let y = d.getFullYear(), m = d.getMonth();
+    if (period === 'custom' && S.customMonth) { [y, m] = S.customMonth.split('-').map(Number); m -= 1; }
+    const from = localISO(new Date(y, m, 1)), to = localISO(new Date(y, m + 1, 0));
+    return { from, to, label: MONTHS[m] + ' ' + y, prev: { from: localISO(new Date(y, m - 1, 1)), to: localISO(new Date(y, m, 0)) } };
+  }
+  return { from: '0000-01-01', to: '9999-12-31', label: 'Bütün dövr', prev: null };
+}
+const inRange = (iso, r) => iso >= r.from && iso <= r.to;
+function summarize(r) {
+  const sales = S.sales.filter((s) => inRange(s.date, r));
+  const valid = sales.filter((s) => !VOID.includes(s.status));
+  const delivered = valid.filter((s) => s.status === 'Çatdırıldı');
+  const pending = valid.filter((s) => PENDING.includes(s.status));
+  const sum = (arr, f) => round2(arr.reduce((t, s) => t + f(saleCalc(s)), 0));
+  const exp = round2(S.expenses.filter((e) => inRange(e.date, r)).reduce((t, e) => t + e.amount, 0));
+  const dRev = sum(delivered, (c) => c.revenue), dProfit = sum(delivered, (c) => c.profit);
+  return {
+    revenue: sum(valid, (c) => c.revenue), orders: valid.length, units: valid.reduce((t, s) => t + s.qty, 0),
+    dRev, payout: sum(delivered, (c) => c.payout), deductions: sum(delivered, (c) => c.ded), cost: sum(delivered, (c) => c.cost),
+    grossProfit: dProfit, expenses: exp, net: round2(dProfit - exp), margin: dRev ? (dProfit - exp) / dRev : null,
+    pendingCount: pending.length, pendingAmount: sum(pending, (c) => c.revenue),
+    returned: sales.filter((s) => VOID.includes(s.status)).length,
+    overcharged: delivered.filter((s) => saleCalc(s).over > 0.1)
+  };
+}
+function delta(cur, prev) {
+  if (prev == null || !prev) return null;
+  const d = (cur - prev) / Math.abs(prev);
+  return h('span', { class: 'delta ' + (d >= 0 ? 'up' : 'down') }, (d >= 0 ? '↑ ' : '↓ ') + pct(Math.abs(d)));
+}
+
+/* ---------- Panel ---------- */
+function viewPanel() {
+  const r = periodRange();
+  const cur = summarize(r);
+  const prev = r.prev ? summarize(r.prev) : null;
+  const months = monthOptions();
+  const periodChips = h('div', { class: 'chips' },
+    [['today', 'Bu gün'], ['week', 'Bu həftə'], ['month', 'Bu ay'], ['all', 'Bütün dövr']].map(([id, l]) =>
+      h('button', { class: 'chip' + (S.period === id ? ' active' : ''), onclick: () => { S.period = id; render(); } }, l)),
+    months.length ? select([['', 'Başqa ay…'], ...months], S.period === 'custom' ? S.customMonth : '', {
+      class: 'chip' + (S.period === 'custom' ? ' active' : ''), 'aria-label': 'Ay seç',
+      onchange: (e) => { if (e.target.value) { S.period = 'custom'; S.customMonth = e.target.value; render(); } }
+    }) : null
+  );
+  const stock = S.products.filter((p) => !p.archived);
+  const stockUnits = stock.reduce((t, p) => t + Math.max(0, stockOf(p)), 0);
+  const stockCost = round2(stock.reduce((t, p) => t + Math.max(0, stockOf(p)) * p.purchase_price, 0));
+  const stockValue = round2(stock.reduce((t, p) => t + Math.max(0, stockOf(p)) * p.sale_price, 0));
+  const low = stock.filter((p) => stockStatus(p).label !== 'Normal');
+
+  const kpi = (label, value, sub, extra = {}) => h('div', { class: 'kpi' + (extra.hero ? ' hero' : ''), role: extra.onclick ? 'button' : null, onclick: extra.onclick || null, style: extra.onclick ? 'cursor:pointer' : null },
+    h('div', { class: 'label' }, label, extra.delta || null), h('div', { class: 'value num' }, value), sub ? h('div', { class: 'sub num' }, sub) : null);
+
+  const seedCard = (!S.settings?.seeded && S.products.length === 0) ? h('div', { class: 'card section', style: 'margin-top:0;margin-bottom:16px' },
+    h('div', { style: 'font-weight:700;margin-bottom:4px' }, 'Köhnə cədvəldəki məlumatları yüklə'),
+    h('div', { class: 'muted small', style: 'margin-bottom:12px' }, 'Google cədvəlindəki 28 məhsul və 7 satış bir kliklə tətbiqə əlavə olunacaq.'),
+    h('div', { class: 'btn-row' },
+      h('button', { class: 'btn primary', onclick: async (e) => { e.target.disabled = true; try { await run(async () => { const { error } = await sb.rpc('seed_my_data'); if (error) throw error; await loadAll(); }, 'Məlumatlar yükləndi'); render(); } catch { e.target.disabled = false; } } }, 'Yüklə'),
+      h('button', { class: 'btn', onclick: () => go('products') }, 'Sıfırdan başla'))
+  ) : null;
+
+  const installCard = S.installPrompt ? h('div', { class: 'card install-card', style: 'margin-bottom:16px' },
+    h('div', { class: 'logo-mark', style: 'width:40px;height:40px;font-size:18px;border-radius:12px' }, 'S'),
+    h('div', { style: 'flex:1' }, h('div', { style: 'font-weight:700' }, 'Ana ekrana əlavə et'), h('div', { class: 'small muted' }, 'Tətbiq kimi bir toxunuşla aç.')),
+    h('button', { class: 'btn primary sm', onclick: async () => { S.installPrompt.prompt(); await S.installPrompt.userChoice; S.installPrompt = null; render(); } }, 'Əlavə et')
+  ) : null;
+
+  const over = cur.overcharged;
+  return h('div', null,
+    topbar('Panel', h('button', { class: 'btn primary sm', onclick: () => openSaleSheet() }, icon('plus'), 'Satış')),
+    installCard, seedCard,
+    periodChips,
+    h('div', { class: 'kpis section', style: 'margin-top:12px' },
+      kpi('Xalis mənfəət · ' + r.label, money(cur.net), 'Marja ' + pct(cur.margin) + ' · xərclər ' + money(cur.expenses), { hero: true, delta: prev ? delta(cur.net, prev.net) : null }),
+      kpi('Satış', money(cur.revenue), intf(cur.orders) + ' sifariş · ' + intf(cur.units) + ' ədəd', { delta: prev ? delta(cur.revenue, prev.revenue) : null }),
+      kpi('Hesaba köçən', money(cur.payout), 'Çatdırılan: ' + money(cur.dRev)),
+      kpi('Birmarket tutulması', money(cur.deductions), cur.dRev ? pct(cur.deductions / cur.dRev) + ' gəlirdən' : null),
+      kpi('Yoldadır', intf(cur.pendingCount) + ' sifariş', money(cur.pendingAmount), { onclick: () => { S.orderFilter = 'pending'; S.orderMonth = 'all'; go('orders'); } }),
+      kpi('Anbar', intf(stockUnits) + ' ədəd', 'Alış ' + money(stockCost) + ' · satış ' + money(stockValue)),
+      kpi('Bitən / azalan', intf(low.length) + ' məhsul', low.length ? 'Bax →' : 'Hamısı qaydasındadır', { onclick: low.length ? () => openLowStock(low) : null })
+    ),
+    over.length ? h('div', { class: 'note warn section' }, `Birmarket ${over.length} sifarişdə tarifdən artıq tutub (cəmi ${money(over.reduce((t, s) => t + saleCalc(s).over, 0))}). Kabinetdə yoxla.`) : null,
+    h('div', { class: 'card section' },
+      h('div', { class: 'section-title' }, S.period === 'all' ? 'Aylıq satış' : 'Günlük satış'),
+      h('div', { class: 'legend' }, h('span', null, h('i', { style: 'background:var(--primary)' }), 'Çatdırılıb'), h('span', null, h('i', { style: 'background:var(--pending)' }), 'Yoldadır')),
+      salesChart(r)
+    ),
+    h('div', { class: 'card section' }, h('div', { class: 'section-title' }, 'Kateqoriyalar üzrə satış'), categoryBars(r)),
+    h('div', { class: 'section' },
+      h('div', { class: 'section-title' }, 'Son satışlar', h('button', { class: 'link small', onclick: () => go('orders') }, 'Hamısı')),
+      saleList(S.sales.slice(0, 5))
+    )
+  );
+}
+function monthOptions() {
+  const set = new Set(S.sales.map((s) => s.date.slice(0, 7)));
+  set.add(localISO().slice(0, 7));
+  return [...set].sort().reverse().map((ym) => { const [y, m] = ym.split('-'); return [ym, MONTHS[Number(m) - 1] + ' ' + y]; });
+}
+function openLowStock(list) {
+  openSheet('Bitən və azalan məhsullar', h('div', { class: 'list' }, list.map((p) => productItem(p))));
+}
+function salesChart(r) {
+  const valid = S.sales.filter((s) => !VOID.includes(s.status));
+  let buckets = [];
+  if (S.period === 'all') {
+    const keys = [...new Set(valid.map((s) => s.date.slice(0, 7)))].sort();
+    if (!keys.length) return h('div', { class: 'empty' }, 'Hələ satış yoxdur.');
+    let [y, m] = keys[0].split('-').map(Number); const [ly, lm] = localISO().slice(0, 7).split('-').map(Number);
+    while (y < ly || (y === ly && m <= lm)) { const k = y + '-' + String(m).padStart(2, '0'); buckets.push({ key: k, label: MONTHS[m - 1].slice(0, 3) }); m++; if (m > 12) { m = 1; y++; } }
+    buckets = buckets.slice(-12);
+  } else {
+    let d = r.from; const end = r.to;
+    while (d <= end) { buckets.push({ key: d, label: d.slice(8) + '.' + d.slice(5, 7) }); d = addDays(d, 1); }
+  }
+  for (const b of buckets) {
+    const ss = valid.filter((s) => (S.period === 'all' ? s.date.slice(0, 7) : s.date) === b.key);
+    b.del = round2(ss.filter((s) => s.status === 'Çatdırıldı').reduce((t, s) => t + saleCalc(s).revenue, 0));
+    b.pen = round2(ss.filter((s) => PENDING.includes(s.status)).reduce((t, s) => t + saleCalc(s).revenue, 0));
+    b.n = ss.length;
+  }
+  const max = Math.max(1, ...buckets.map((b) => b.del + b.pen));
+  const W = 600, H = 200, padL = 44, padB = 22, padT = 8;
+  const bw = (W - padL) / buckets.length;
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg'); svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', 'Satış qrafiki');
+  const mk = (tag, a) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); return e; };
+  const y = (v) => H - padB - (v / max) * (H - padB - padT);
+  for (let i = 0; i <= 3; i++) {
+    const v = max * i / 3, yy = y(v);
+    svg.append(mk('line', { x1: padL, x2: W, y1: yy, y2: yy, class: 'gridline' }));
+    const t = mk('text', { x: padL - 6, y: yy + 4, 'text-anchor': 'end', class: 'axis' }); t.textContent = Math.round(v); svg.append(t);
+  }
+  const every = Math.ceil(buckets.length / 10);
+  const wrap = h('div', { class: 'chart' });
+  const tip = h('div', { class: 'chart-tip hidden' });
+  buckets.forEach((b, i) => {
+    const x = padL + i * bw, w = Math.max(2, bw * 0.68), xo = x + (bw - w) / 2;
+    if (b.del) svg.append(mk('rect', { x: xo, width: w, y: y(b.del), height: y(0) - y(b.del), rx: 3, fill: 'var(--primary)' }));
+    if (b.pen) svg.append(mk('rect', { x: xo, width: w, y: y(b.del + b.pen), height: y(b.del) - y(b.del + b.pen), rx: 3, fill: 'var(--pending)' }));
+    if (i % every === 0) { const t = mk('text', { x: x + bw / 2, y: H - 6, 'text-anchor': 'middle', class: 'axis' }); t.textContent = b.label; svg.append(t); }
+    const hit = mk('rect', { x, width: bw, y: 0, height: H - padB, fill: 'transparent' });
+    const show = () => {
+      tip.textContent = `${S.period === 'all' ? b.label : fmtDate(b.key)}: ${money(b.del + b.pen)} · ${b.n} sifariş`;
+      tip.style.left = ((x + bw / 2) / W * 100) + '%'; tip.style.top = (y(b.del + b.pen) / H * 100) + '%'; tip.classList.remove('hidden');
+    };
+    hit.addEventListener('pointerenter', show); hit.addEventListener('pointerdown', show);
+    hit.addEventListener('pointerleave', () => tip.classList.add('hidden'));
+    svg.append(hit);
+  });
+  wrap.append(svg, tip);
+  return wrap;
+}
+function categoryBars(r) {
+  const m = new Map();
+  for (const s of S.sales) {
+    if (!inRange(s.date, r) || VOID.includes(s.status)) continue;
+    const c = saleCalc(s); const k = c.product.category || 'Digər';
+    m.set(k, round2((m.get(k) || 0) + c.revenue));
+  }
+  const rows = [...m.entries()].sort((a, b) => b[1] - a[1]);
+  if (!rows.length) return h('div', { class: 'empty' }, 'Bu dövrdə satış yoxdur.');
+  const max = rows[0][1] || 1;
+  return h('div', null, rows.map(([k, v]) => h('div', { class: 'hbar' },
+    h('div', { style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, k),
+    h('div', { class: 'track' }, h('div', { class: 'fill', style: `width:${Math.max(2, v / max * 100)}%` })),
+    h('div', { class: 'num' }, money(v)))));
+}
+
+/* ---------- Orders ---------- */
+function saleList(list) {
+  if (!list.length) return h('div', { class: 'card empty' }, h('b', null, 'Satış yoxdur'), 'Aşağıdakı + düyməsi ilə ilk satışını qeyd et.');
+  return h('div', { class: 'list' }, list.map((s) => {
+    const c = saleCalc(s);
+    return h('button', { class: 'item', onclick: () => openSaleDetail(s) },
+      h('div', { class: 'avatar' }, initials(c.product.name)),
+      h('div', { class: 'item-main' },
+        h('div', { class: 'item-title' }, c.product.name || 'Silinmiş məhsul'),
+        h('div', { class: 'item-sub num' }, fmtDate(s.date) + ' · ' + s.qty + ' × ' + money(s.unit_price)),
+        h('div', { style: 'margin-top:4px;display:flex;gap:6px;flex-wrap:wrap' }, statusPill(s.status), c.over > 0.1 ? h('span', { class: 'pill bad' }, 'Artıq tutulub') : null)
+      ),
+      h('div', { class: 'item-right' },
+        h('div', { class: 'item-amount num' }, money(c.revenue)),
+        !VOID.includes(s.status) ? h('div', { class: 'small num', style: 'color:' + (c.profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, (c.profit >= 0 ? '+' : '') + money(c.profit)) : null
+      )
+    );
+  }));
+}
+function viewOrders() {
+  const q = S.orderSearch.trim().toLowerCase();
+  let list = S.sales.filter((s) => {
+    if (S.orderFilter === 'pending' && !PENDING.includes(s.status)) return false;
+    if (S.orderFilter === 'done' && s.status !== 'Çatdırıldı') return false;
+    if (S.orderFilter === 'void' && !VOID.includes(s.status)) return false;
+    if (S.orderMonth !== 'all' && s.date.slice(0, 7) !== S.orderMonth) return false;
+    if (q) { const p = productById(s.product_id) || {}; if (!((p.name || '') + ' ' + (p.sku || '') + ' ' + (s.note || '')).toLowerCase().includes(q)) return false; }
+    return true;
+  });
+  const counts = { all: S.sales.length, pending: S.sales.filter((s) => PENDING.includes(s.status)).length, done: S.sales.filter((s) => s.status === 'Çatdırıldı').length, void: S.sales.filter((s) => VOID.includes(s.status)).length };
+  const search = h('input', { class: 'input', type: 'search', placeholder: 'Məhsul, SKU və ya qeyd axtar', value: S.orderSearch });
+  search.addEventListener('input', () => { S.orderSearch = search.value; const pos = search.selectionStart; render(); const s2 = document.querySelector('.main input[type=search]'); if (s2) { s2.focus(); s2.setSelectionRange(pos, pos); } });
+  const total = round2(list.filter((s) => !VOID.includes(s.status)).reduce((t, s) => t + saleCalc(s).revenue, 0));
+  return h('div', null,
+    topbar('Sifarişlər', h('button', { class: 'btn primary sm', onclick: () => openSaleSheet() }, icon('plus'), 'Satış')),
+    h('div', { class: 'search' }, icon('search'), search),
+    h('div', { class: 'chips' },
+      [['all', 'Hamısı'], ['pending', 'Yolda'], ['done', 'Çatdırılıb'], ['void', 'Qaytarılıb / ləğv']].map(([id, l]) =>
+        h('button', { class: 'chip' + (S.orderFilter === id ? ' active' : ''), onclick: () => { S.orderFilter = id; render(); } }, l + ' · ' + counts[id])),
+      select([['all', 'Bütün aylar'], ...monthOptions()], S.orderMonth, { class: 'chip', 'aria-label': 'Ay', onchange: (e) => { S.orderMonth = e.target.value; render(); } })
+    ),
+    h('div', { class: 'small muted section', style: 'margin:12px 0 8px' }, intf(list.length) + ' sifariş · ' + money(total)),
+    saleList(list)
+  );
+}
+function openSaleDetail(s) {
+  const c = saleCalc(s);
+  const p = c.product;
+  const dedInput = h('input', { class: 'input', inputmode: 'decimal', placeholder: 'Təxmini: ' + money(c.est), value: s.actual_deduction != null ? String(s.actual_deduction).replace('.', ',') : '' });
+  let close;
+  const setStatus = async (st) => {
+    const patch = { status: st, delivered_date: st === 'Çatdırıldı' ? (s.delivered_date || localISO()) : s.delivered_date };
+    await run(async () => { const { error } = await sb.from('sales').update(patch).eq('id', s.id); if (error) throw error; Object.assign(s, patch); }, 'Status: ' + st);
+    close(); render();
+  };
+  close = openSheet('Sifariş', h('div', null,
+    h('div', { class: 'selected-product' }, h('div', { class: 'avatar' }, initials(p.name)), h('div', { style: 'min-width:0' }, h('div', { style: 'font-weight:700' }, p.name || 'Silinmiş məhsul'), h('div', { class: 'small muted' }, (p.sku || '') + ' · ' + fmtDate(s.date)))),
+    h('div', { class: 'field' }, h('label', null, 'Status'), h('div', { class: 'status-grid' }, STATUSES.map((st) => h('button', { class: 'chip' + (s.status === st ? ' active' : ''), onclick: () => setStatus(st) }, st)))),
+    h('div', { class: 'breakdown num' },
+      h('div', { class: 'line' }, h('span', null, `Satış (${s.qty} × ${money(s.unit_price)})`), h('span', null, money(c.revenue))),
+      h('div', { class: 'line' }, h('span', null, 'Birmarket tutulması' + (s.actual_deduction != null ? ' (faktiki)' : ' (təxmini)')), h('span', null, '−' + money(c.ded))),
+      h('div', { class: 'line' }, h('span', null, 'Hesaba köçən'), h('span', null, money(c.payout))),
+      h('div', { class: 'line' }, h('span', null, 'Alış dəyəri'), h('span', null, '−' + money(c.cost))),
+      h('div', { class: 'line total' }, h('span', null, 'Xalis qazanc'), h('span', { style: 'color:' + (c.profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, money(c.profit)))
+    ),
+    c.over > 0.1 ? h('div', { class: 'note bad' }, `Birmarket artıq tutub: ${money(c.over)} (tarifə görə ${money(c.est)} olmalı idi). Kabinetdə yoxla.`) : null,
+    s.note ? h('div', { class: 'note info' }, s.note) : null,
+    field('Birmarket faktiki nə qədər tutub? (AZN)', dedInput, 'Kabinetdəki rəqəmi yaz. Boş qalsa, təxmini hesablanır.'),
+    h('div', { class: 'btn-row', style: 'margin-bottom:10px' },
+      h('button', { class: 'btn primary', onclick: async () => {
+        const v = dedInput.value.trim() === '' ? null : num(dedInput.value);
+        if (dedInput.value.trim() !== '' && v == null) return toast('Rəqəm düzgün deyil');
+        await run(async () => { const { error } = await sb.from('sales').update({ actual_deduction: v }).eq('id', s.id); if (error) throw error; s.actual_deduction = v; }, 'Yadda saxlandı');
+        close(); render();
+      } }, 'Yadda saxla')),
+    h('div', { class: 'btn-row' },
+      h('button', { class: 'btn', onclick: () => { close(); openSaleSheet(s); } }, 'Redaktə et'),
+      h('button', { class: 'btn danger', onclick: () => { close(); confirmSheet('Sifarişi sil?', 'Bu sifariş həmişəlik silinəcək.', 'Sil', async () => {
+        await run(async () => { const { error } = await sb.from('sales').delete().eq('id', s.id); if (error) throw error; S.sales = S.sales.filter((x) => x.id !== s.id); }, 'Silindi'); render();
+      }); } }, 'Sil'))
+  ));
+}
+
+/* ---------- Sale form ---------- */
+function openSaleSheet(existing) {
+  const products = S.products.filter((p) => !p.archived || (existing && p.id === existing.product_id));
+  if (!products.length) { toast('Əvvəlcə məhsul əlavə et'); go('products'); return; }
+  const st = {
+    product: existing ? productById(existing.product_id) : null,
+    qty: existing ? existing.qty : 1,
+    price: existing ? existing.unit_price : null,
+    method: existing ? existing.payment_method : 'Bank kartı',
+    status: existing ? existing.status : 'Kuryerdə',
+    date: existing ? existing.date : localISO(),
+    note: existing ? existing.note || '' : '',
+    q: ''
+  };
+  const body = h('div');
+  let close;
+  const draw = () => {
+    if (!st.product) {
+      const search = h('input', { class: 'input', type: 'search', placeholder: 'Məhsul axtar…', value: st.q });
+      const listEl = h('div', { class: 'pick-list' });
+      const fill = () => {
+        const q = st.q.trim().toLowerCase();
+        const items = products.filter((p) => !q || (p.name + ' ' + p.sku + ' ' + p.category).toLowerCase().includes(q))
+          .sort((a, b) => (stockOf(b) > 0) - (stockOf(a) > 0) || a.name.localeCompare(b.name));
+        listEl.replaceChildren(...(items.length ? items.map((p) => {
+          const stock = stockOf(p);
+          return h('button', { class: 'pick', onclick: () => { st.product = p; st.price = p.sale_price; draw(); } },
+            h('div', { class: 'avatar' }, initials(p.name)),
+            h('div', { class: 'item-main' }, h('div', { class: 'item-title' }, p.name), h('div', { class: 'item-sub' }, p.sku + ' · ' + p.category)),
+            h('div', { class: 'item-right' }, h('div', { class: 'item-amount num' }, money(p.sale_price)), h('span', { class: 'pill ' + (stock > 0 ? 'ok' : 'bad') }, stock > 0 ? 'Stok: ' + stock : 'Bitib')));
+        }) : [h('div', { class: 'empty' }, 'Tapılmadı')]));
+      };
+      search.addEventListener('input', () => { st.q = search.value; fill(); });
+      fill();
+      body.replaceChildren(h('div', { class: 'search' }, icon('search'), search), listEl);
+      return;
+    }
+    const p = st.product;
+    const stock = stockOf(p) + (existing && existing.product_id === p.id && !VOID.includes(existing.status) ? existing.qty : 0);
+    const qtyInput = h('input', { type: 'number', inputmode: 'numeric', min: '1', value: st.qty, 'aria-label': 'Say' });
+    const priceInput = h('input', { class: 'input', inputmode: 'decimal', value: String(st.price ?? '').replace('.', ',') });
+    const preview = h('div');
+    const warn = h('div');
+    const update = () => {
+      const qty = Math.max(1, parseInt(qtyInput.value, 10) || 1);
+      const price = num(priceInput.value) ?? 0;
+      st.qty = qty; st.price = price;
+      const c = saleCalc({ product_id: p.id, qty, unit_price: price, payment_method: st.method, actual_deduction: existing?.actual_deduction ?? null });
+      preview.replaceChildren(h('div', { class: 'breakdown num' },
+        h('div', { class: 'line' }, h('span', null, 'Satış'), h('span', null, money(c.revenue))),
+        h('div', { class: 'line' }, h('span', null, 'Birmarket tutulması (təxmini)'), h('span', null, '−' + money(c.ded))),
+        h('div', { class: 'line' }, h('span', null, 'Hesaba köçəcək'), h('span', null, money(c.payout))),
+        h('div', { class: 'line' }, h('span', null, 'Alış dəyəri'), h('span', null, '−' + money(c.cost))),
+        h('div', { class: 'line total' }, h('span', null, 'Xalis qazanc'), h('span', { style: 'color:' + (c.profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, money(c.profit)))));
+      const needs = !VOID.includes(st.status);
+      warn.replaceChildren(needs && qty > stock ? h('div', { class: 'note warn' }, stock <= 0 ? 'Bu məhsulun stoku bitib. Yenə də yadda saxlaya bilərsən, amma əvvəlcə stok əlavə etməyin məsləhətdir.' : `Stokda yalnız ${stock} ədəd var.`) : '');
+    };
+    qtyInput.addEventListener('input', update); priceInput.addEventListener('input', update);
+    const stepper = h('div', { class: 'stepper' },
+      h('button', { type: 'button', 'aria-label': 'Azalt', onclick: () => { qtyInput.value = Math.max(1, (parseInt(qtyInput.value, 10) || 1) - 1); update(); } }, '−'),
+      qtyInput,
+      h('button', { type: 'button', 'aria-label': 'Artır', onclick: () => { qtyInput.value = (parseInt(qtyInput.value, 10) || 0) + 1; update(); } }, '+'));
+    const methodSel = select(Object.keys(fees()).map((m) => [m, `${m} (${String(fees()[m]).replace('.', ',')}%)`]), st.method, { onchange: (e) => { st.method = e.target.value; update(); } });
+    const statusSel = select(STATUSES, st.status, { onchange: (e) => { st.status = e.target.value; update(); } });
+    const dateInput = h('input', { class: 'input', type: 'date', value: st.date, onchange: (e) => { st.date = e.target.value; } });
+    const noteInput = h('input', { class: 'input', placeholder: 'Sifariş № və ya qeyd', value: st.note, oninput: (e) => { st.note = e.target.value; } });
+    const saveBtn = h('button', { class: 'btn primary block', onclick: async () => {
+      update();
+      if (!(st.price > 0)) return toast('Qiyməti yaz');
+      saveBtn.disabled = true;
+      const row = { product_id: p.id, qty: st.qty, unit_price: round2(st.price), payment_method: st.method, status: st.status, date: st.date || localISO(), note: st.note.trim() || null,
+        delivered_date: st.status === 'Çatdırıldı' ? (existing?.delivered_date || localISO()) : (existing?.delivered_date ?? null) };
+      try {
+        await run(async () => {
+          if (existing) {
+            const { data, error } = await sb.from('sales').update(row).eq('id', existing.id).select().single(); if (error) throw error;
+            Object.assign(existing, normSale(data));
+          } else {
+            const { data, error } = await sb.from('sales').insert(row).select().single(); if (error) throw error;
+            S.sales.unshift(normSale(data));
+            S.sales.sort((a, b) => b.date.localeCompare(a.date) || b.created_at.localeCompare(a.created_at));
+          }
+        }, existing ? 'Yadda saxlandı' : 'Satış qeyd edildi ✓');
+        close(); render();
+      } catch { saveBtn.disabled = false; }
+    } }, existing ? 'Yadda saxla' : 'Satışı qeyd et');
+    body.replaceChildren(
+      h('div', { class: 'selected-product' },
+        h('div', { class: 'avatar' }, initials(p.name)),
+        h('div', { style: 'flex:1;min-width:0' }, h('div', { class: 'item-title' }, p.name), h('div', { class: 'small muted' }, `${p.sku} · stok: ${stock}`)),
+        !existing ? h('button', { class: 'btn sm', onclick: () => { st.product = null; draw(); } }, 'Dəyiş') : null),
+      h('div', { class: 'row2' }, field('Say', stepper), field('Qiymət (AZN)', priceInput)),
+      warn,
+      h('div', { class: 'row2' }, field('Ödəniş', methodSel), field('Status', statusSel)),
+      h('div', { class: 'row2' }, field('Tarix', dateInput), field('Qeyd', noteInput)),
+      preview, saveBtn
+    );
+    update();
+  };
+  draw();
+  close = openSheet(existing ? 'Satışı redaktə et' : 'Yeni satış', body);
+}
+
+/* ---------- Products ---------- */
+function productItem(p) {
+  const ss = stockStatus(p), stock = stockOf(p), ue = unitEconomics(p);
+  return h('button', { class: 'item', onclick: () => openProductDetail(p) },
+    h('div', { class: 'avatar' }, initials(p.name)),
+    h('div', { class: 'item-main' },
+      h('div', { class: 'item-title' }, p.name),
+      h('div', { class: 'item-sub' }, p.sku + ' · ' + p.category),
+      h('div', { style: 'margin-top:4px;display:flex;gap:6px;flex-wrap:wrap' }, h('span', { class: 'pill ' + ss.cls }, ss.label === 'Normal' ? 'Stok: ' + stock : ss.label + (ss.label === 'Azalır' ? ': ' + stock : '')), p.archived ? h('span', { class: 'pill info' }, 'Arxivdə') : null)
+    ),
+    h('div', { class: 'item-right' },
+      h('div', { class: 'item-amount num' }, money(p.sale_price)),
+      h('div', { class: 'small num', style: 'color:' + (ue.profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, '+' + money(ue.profit) + ' / əd.'))
+  );
+}
+function viewProducts() {
+  const q = S.productSearch.trim().toLowerCase();
+  const cats = [...new Set(S.products.map((p) => p.category))].sort();
+  const list = S.products.filter((p) => (S.showArchived ? true : !p.archived) && (S.productCat === 'all' || p.category === S.productCat) && (!q || (p.name + ' ' + p.sku).toLowerCase().includes(q)))
+    .sort((a, b) => { const r = (x) => ({ Bitib: 0, Azalır: 1, Normal: 2 }[stockStatus(x).label]); return r(a) - r(b) || a.sku.localeCompare(b.sku); });
+  const search = h('input', { class: 'input', type: 'search', placeholder: 'Məhsul və ya SKU axtar', value: S.productSearch });
+  search.addEventListener('input', () => { S.productSearch = search.value; const pos = search.selectionStart; render(); const s2 = document.querySelector('.main input[type=search]'); if (s2) { s2.focus(); s2.setSelectionRange(pos, pos); } });
+  return h('div', null,
+    topbar('Məhsullar', h('button', { class: 'btn primary sm', onclick: () => openProductForm() }, icon('plus'), 'Məhsul')),
+    h('div', { class: 'search' }, icon('search'), search),
+    h('div', { class: 'chips' },
+      h('button', { class: 'chip' + (S.productCat === 'all' ? ' active' : ''), onclick: () => { S.productCat = 'all'; render(); } }, 'Hamısı'),
+      cats.map((c) => h('button', { class: 'chip' + (S.productCat === c ? ' active' : ''), onclick: () => { S.productCat = c; render(); } }, c)),
+      h('button', { class: 'chip' + (S.showArchived ? ' active' : ''), onclick: () => { S.showArchived = !S.showArchived; render(); } }, 'Arxiv')
+    ),
+    h('div', { class: 'section', style: 'margin-top:12px' },
+      list.length ? h('div', { class: 'grid-products' }, list.map(productItem))
+        : h('div', { class: 'card empty' }, h('b', null, 'Məhsul yoxdur'), 'Yuxarıdakı “Məhsul” düyməsi ilə əlavə et.'))
+  );
+}
+function openProductDetail(p) {
+  const ue = unitEconomics(p), stock = stockOf(p), sold = soldQty(p.id);
+  const restocks = [];
+  let close;
+  close = openSheet(p.name, h('div', null,
+    h('div', { class: 'card', style: 'box-shadow:none;background:var(--bg);margin-bottom:14px' },
+      [['SKU', p.sku], ['Kateqoriya', p.category], ['Alış qiyməti', money(p.purchase_price)], ['Satış qiyməti', money(p.sale_price)], ['Komissiya', String(p.commission_pct).replace('.', ',') + '%'], ['Bağlama', p.package_type],
+        ['Alınıb / satılıb / qalıq', `${p.purchased_qty} / ${sold} / ${stock}`], ['Təxmini tutulma, 1 ədəd', money(ue.ded)], ['Xalis qazanc, 1 ədəd', money(ue.profit)], ['Marja', pct(ue.margin)]]
+        .map(([k, v]) => h('div', { class: 'kv' }, h('span', { class: 'muted' }, k), h('span', { class: 'num', style: 'text-align:right' }, v)))),
+    ue.margin != null && ue.margin * 100 < (S.settings?.low_margin ?? 15) ? h('div', { class: 'note warn' }, `Marja aşağıdır (${pct(ue.margin)}).`) : null,
+    h('div', { class: 'btn-row', style: 'margin-bottom:10px' },
+      h('button', { class: 'btn primary', onclick: () => { close(); openSaleSheetFor(p); } }, 'Sat'),
+      h('button', { class: 'btn', onclick: () => { close(); openRestock(p); } }, 'Stok əlavə et')),
+    h('div', { class: 'btn-row' },
+      h('button', { class: 'btn', onclick: () => { close(); openProductForm(p); } }, 'Redaktə et'),
+      h('button', { class: 'btn ghost', onclick: async () => {
+        await run(async () => { const { error } = await sb.from('products').update({ archived: !p.archived }).eq('id', p.id); if (error) throw error; p.archived = !p.archived; }, p.archived ? 'Arxivdən çıxarıldı' : 'Arxivə göndərildi');
+        close(); render();
+      } }, p.archived ? 'Arxivdən çıxar' : 'Arxivə at'))
+  ));
+  void restocks;
+}
+function openSaleSheetFor(p) {
+  openSaleSheet();
+  const btn = [...document.querySelectorAll('#sheet-root .pick')].find((b) => b.textContent.includes(p.sku));
+  if (btn) btn.click();
+}
+function openRestock(p) {
+  const qty = h('input', { class: 'input', type: 'number', inputmode: 'numeric', min: '1', value: '1' });
+  const cost = h('input', { class: 'input', inputmode: 'decimal', value: String(p.purchase_price).replace('.', ',') });
+  const date = h('input', { class: 'input', type: 'date', value: localISO() });
+  const upd = h('input', { type: 'checkbox', checked: true, id: 'updcost' });
+  let close;
+  close = openSheet('Stok əlavə et', h('div', null,
+    h('div', { class: 'selected-product' }, h('div', { class: 'avatar' }, initials(p.name)), h('div', null, h('div', { style: 'font-weight:700' }, p.name), h('div', { class: 'small muted' }, 'İndiki qalıq: ' + stockOf(p)))),
+    h('div', { class: 'row2' }, field('Alınan say', qty), field('Alış qiyməti, 1 ədəd', cost)),
+    field('Tarix', date),
+    h('label', { class: 'small', style: 'display:flex;gap:8px;align-items:center;margin-bottom:14px' }, upd, 'Məhsulun alış qiymətini bu qiymətlə yenilə'),
+    h('button', { class: 'btn primary block', onclick: async (e) => {
+      const n = parseInt(qty.value, 10); const c = num(cost.value);
+      if (!(n > 0)) return toast('Sayı yaz');
+      e.target.disabled = true;
+      try {
+        await run(async () => {
+          const { error } = await sb.from('stock_purchases').insert({ product_id: p.id, qty: n, unit_cost: c, date: date.value || localISO() }); if (error) throw error;
+          p.purchased_qty += n;
+          if (upd.checked && c != null && c !== p.purchase_price) { const r = await sb.from('products').update({ purchase_price: c }).eq('id', p.id); if (r.error) throw r.error; p.purchase_price = c; }
+        }, `+${n} ədəd əlavə edildi`);
+        close(); render();
+      } catch { e.target.disabled = false; }
+    } }, 'Əlavə et')
+  ));
+}
+function openProductForm(p) {
+  const isNew = !p;
+  const d = p || { sku: nextSku(), name: '', category: S.categories[0]?.name || 'Digər', purchase_price: '', sale_price: '', commission_pct: '', package_type: 'Paket', purchased_qty: 1, min_stock: null };
+  const name = h('input', { class: 'input', value: d.name, placeholder: 'Məs. Led işıq 10 m' });
+  const sku = h('input', { class: 'input', value: d.sku });
+  const catNames = [...new Set([...S.categories.map((c) => c.name), d.category])];
+  const cat = select(catNames, d.category);
+  const buy = h('input', { class: 'input', inputmode: 'decimal', value: String(d.purchase_price ?? '').replace('.', ','), placeholder: '0,00' });
+  const sell = h('input', { class: 'input', inputmode: 'decimal', value: String(d.sale_price ?? '').replace('.', ','), placeholder: '0,00' });
+  const comm = h('input', { class: 'input', inputmode: 'decimal', value: String(d.commission_pct ?? '').replace('.', ','), placeholder: 'Məs. 15' });
+  const pkg = select(PACKAGES, d.package_type);
+  const qty = h('input', { class: 'input', type: 'number', inputmode: 'numeric', min: '0', value: d.purchased_qty });
+  const minS = h('input', { class: 'input', type: 'number', inputmode: 'numeric', min: '0', value: d.min_stock ?? '', placeholder: 'Boş qala bilər' });
+  const preview = h('div');
+  const upd = () => {
+    const tmp = { sale_price: num(sell.value) || 0, purchase_price: num(buy.value) || 0, commission_pct: num(comm.value) || 0, package_type: pkg.value };
+    const ue = unitEconomics(tmp);
+    const low = ue.margin != null && ue.margin * 100 < (S.settings?.low_margin ?? 15);
+    preview.replaceChildren(tmp.sale_price ? h('div', null,
+      h('div', { class: 'breakdown num' },
+        h('div', { class: 'line' }, h('span', null, 'Birmarket tutulması (bank kartı)'), h('span', null, '−' + money(ue.ded))),
+        h('div', { class: 'line total' }, h('span', null, 'Xalis qazanc, 1 ədəd · marja ' + pct(ue.margin)), h('span', { style: 'color:' + (ue.profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, money(ue.profit)))),
+      low ? h('div', { class: 'note warn' }, 'Marja ' + (S.settings?.low_margin ?? 15) + '%-dən aşağıdır. Qiyməti yoxla.') : null) : '');
+  };
+  [buy, sell, comm].forEach((i) => i.addEventListener('input', upd)); pkg.addEventListener('change', upd);
+  upd();
+  let close;
+  close = openSheet(isNew ? 'Yeni məhsul' : 'Məhsulu redaktə et', h('div', null,
+    field('Məhsulun adı', name),
+    h('div', { class: 'row2' }, field('SKU', sku), field('Kateqoriya', cat)),
+    h('div', { class: 'row2' }, field('Alış qiyməti (AZN)', buy), field('Satış qiyməti (AZN)', sell)),
+    h('div', { class: 'row2' }, field('Komissiya %', comm, 'Birmarket tarif cədvəlindən'), field('Bağlama tipi', pkg, 'Paket: 1 kq-a qədər')),
+    h('div', { class: 'row2' }, field(isNew ? 'Alınan say' : 'Cəmi alınan say', qty), field('Minimum stok', minS)),
+    preview,
+    h('button', { class: 'btn primary block', onclick: async (e) => {
+      const row = { name: name.value.trim(), sku: sku.value.trim() || nextSku(), category: cat.value, purchase_price: num(buy.value) ?? 0, sale_price: num(sell.value) ?? 0, commission_pct: num(comm.value) ?? 0, package_type: pkg.value, purchased_qty: Math.max(0, parseInt(qty.value, 10) || 0), min_stock: minS.value === '' ? null : Math.max(0, parseInt(minS.value, 10) || 0) };
+      if (!row.name) return toast('Məhsulun adını yaz');
+      e.target.disabled = true;
+      try {
+        await run(async () => {
+          if (isNew) { const { data, error } = await sb.from('products').insert(row).select().single(); if (error) throw error; S.products.push(normProduct(data)); }
+          else { const { data, error } = await sb.from('products').update(row).eq('id', p.id).select().single(); if (error) throw error; Object.assign(p, normProduct(data)); }
+        }, isNew ? 'Məhsul əlavə edildi' : 'Yadda saxlandı');
+        close(); render();
+      } catch (err) { e.target.disabled = false; if (/duplicate|unique/i.test(err.message || '')) toast('Bu SKU artıq var'); }
+    } }, isNew ? 'Əlavə et' : 'Yadda saxla')
+  ));
+}
+
+/* ---------- Expenses ---------- */
+function viewExpenses() {
+  const r = periodRange('month');
+  const monthTotal = round2(S.expenses.filter((e) => inRange(e.date, r)).reduce((t, e) => t + e.amount, 0));
+  return h('div', null,
+    topbar('Xərclər', h('button', { class: 'btn primary sm', onclick: () => openExpenseForm() }, icon('plus'), 'Xərc')),
+    h('div', { class: 'kpis' }, h('div', { class: 'kpi' }, h('div', { class: 'label' }, 'Bu ay'), h('div', { class: 'value num' }, money(monthTotal))),
+      h('div', { class: 'kpi' }, h('div', { class: 'label' }, 'Bütün dövr'), h('div', { class: 'value num' }, money(S.expenses.reduce((t, e) => t + e.amount, 0))))),
+    h('div', { class: 'section' }, S.expenses.length ? h('div', { class: 'list' }, S.expenses.map((e) => h('button', { class: 'item', onclick: () => openExpenseForm(e) },
+      h('div', { class: 'avatar' }, initials(e.type)),
+      h('div', { class: 'item-main' }, h('div', { class: 'item-title' }, e.type), h('div', { class: 'item-sub' }, fmtDate(e.date) + (e.description ? ' · ' + e.description : ''))),
+      h('div', { class: 'item-right' }, h('div', { class: 'item-amount num' }, '−' + money(e.amount))))))
+      : h('div', { class: 'card empty' }, h('b', null, 'Xərc yoxdur'), 'Reklam, qablaşdırma kimi xərcləri əlavə et ki, xalis mənfəət düz hesablansın.'))
+  );
+}
+function openExpenseForm(e) {
+  const type = select(EXPENSE_TYPES, e?.type || 'Reklam');
+  const amount = h('input', { class: 'input', inputmode: 'decimal', value: e ? String(e.amount).replace('.', ',') : '', placeholder: '0,00' });
+  const date = h('input', { class: 'input', type: 'date', value: e?.date || localISO() });
+  const desc = h('input', { class: 'input', value: e?.description || '', placeholder: 'Məs. TikTok reklamı' });
+  let close;
+  close = openSheet(e ? 'Xərci redaktə et' : 'Yeni xərc', h('div', null,
+    h('div', { class: 'row2' }, field('Növ', type), field('Məbləğ (AZN)', amount)),
+    h('div', { class: 'row2' }, field('Tarix', date), field('Təsvir', desc)),
+    h('button', { class: 'btn primary block', style: 'margin-bottom:10px', onclick: async (ev) => {
+      const a = num(amount.value); if (!(a > 0)) return toast('Məbləği yaz');
+      ev.target.disabled = true;
+      const row = { type: type.value, amount: round2(a), date: date.value || localISO(), description: desc.value.trim() || null };
+      try {
+        await run(async () => {
+          if (e) { const { error } = await sb.from('expenses').update(row).eq('id', e.id); if (error) throw error; Object.assign(e, row); }
+          else { const { data, error } = await sb.from('expenses').insert(row).select().single(); if (error) throw error; S.expenses.unshift({ ...data, amount: Number(data.amount) }); }
+          S.expenses.sort((x, y) => y.date.localeCompare(x.date));
+        }, 'Yadda saxlandı');
+        close(); render();
+      } catch { ev.target.disabled = false; }
+    } }, 'Yadda saxla'),
+    e ? h('button', { class: 'btn danger block', onclick: () => { close(); confirmSheet('Xərci sil?', 'Bu xərc silinəcək.', 'Sil', async () => {
+      await run(async () => { const { error } = await sb.from('expenses').delete().eq('id', e.id); if (error) throw error; S.expenses = S.expenses.filter((x) => x.id !== e.id); }, 'Silindi'); render();
+    }); } }, 'Sil') : null
+  ));
+}
+
+/* ---------- Calculator ---------- */
+function viewCalc() {
+  const buy = h('input', { class: 'input', inputmode: 'decimal', placeholder: '0,00' });
+  const comm = h('input', { class: 'input', inputmode: 'decimal', value: '15' });
+  const pkg = select(PACKAGES, 'Paket');
+  const method = select(Object.keys(fees()), 'Bank kartı');
+  const margin = h('input', { class: 'input', inputmode: 'decimal', value: '30' });
+  const out = h('div');
+  const calc = () => {
+    const b = num(buy.value), c = num(comm.value) || 0, m = (num(margin.value) || 0) / 100;
+    const f = fees()[method.value] ?? 1.5;
+    if (!(b > 0)) { out.replaceChildren(h('div', { class: 'card empty' }, 'Alış qiymətini yaz, tövsiyə olunan satış qiyməti burada görünəcək.')); return; }
+    const k = 1 - (c + f) / 100 - m;
+    if (k <= 0) { out.replaceChildren(h('div', { class: 'note bad' }, 'Bu marja ilə qiymət hesablamaq olmur: komissiya + marja 100%-dən çoxdur.')); return; }
+    const ts = tiers();
+    let price = null;
+    for (let i = 0; i < ts.length; i++) {
+      const p = (b + Number(ts[i][pkg.value] ?? 0)) / k;
+      const lo = Number(ts[i].min), hi = i + 1 < ts.length ? Number(ts[i + 1].min) : Infinity;
+      if (p >= lo && p < hi) { price = p; break; }
+    }
+    if (price == null) price = (b + deliveryFee(b / k, pkg.value)) / k;
+    price = Math.ceil(price * 100) / 100;
+    const nice = Math.ceil(price) - 0.01 >= price ? Math.ceil(price) - 0.01 : Math.ceil(price) + 0.99;
+    const row = (p) => { const ded = estDeduction(p, c, method.value, pkg.value); const profit = round2(p - ded - b); return { ded, profit, margin: profit / p }; };
+    const r1 = row(price), r2 = row(nice);
+    out.replaceChildren(
+      h('div', { class: 'kpi hero', style: 'margin-bottom:12px' }, h('div', { class: 'label' }, 'Tövsiyə olunan satış qiyməti'), h('div', { class: 'value num' }, money(price)), h('div', { class: 'sub num' }, 'Yuvarlaq: ' + money(nice) + ' · marja ' + pct(r2.margin))),
+      h('div', { class: 'breakdown num' },
+        h('div', { class: 'line' }, h('span', null, 'Satış qiyməti'), h('span', null, money(price))),
+        h('div', { class: 'line' }, h('span', null, `Komissiya ${String(c).replace('.', ',')}% + ödəniş ${String(f).replace('.', ',')}%`), h('span', null, '−' + money(price * (c + f) / 100))),
+        h('div', { class: 'line' }, h('span', null, 'Çatdırılma haqqı'), h('span', null, '−' + money(deliveryFee(price, pkg.value)))),
+        h('div', { class: 'line' }, h('span', null, 'Alış qiyməti'), h('span', null, '−' + money(b))),
+        h('div', { class: 'line total' }, h('span', null, 'Xalis qazanc · marja ' + pct(r1.margin)), h('span', null, money(r1.profit))))
+    );
+  };
+  [buy, comm, margin].forEach((i) => i.addEventListener('input', calc)); [pkg, method].forEach((i) => i.addEventListener('change', calc));
+  calc();
+  return h('div', null, topbar('Qiymət kalkulyatoru'),
+    h('div', { class: 'card' },
+      h('div', { class: 'row2' }, field('Alış qiyməti (AZN)', buy), field('İstədiyin marja %', margin)),
+      h('div', { class: 'row2' }, field('Komissiya %', comm), field('Bağlama tipi', pkg)),
+      field('Ödəniş üsulu', method)),
+    h('div', { class: 'section' }, out));
+}
+
+/* ---------- More / Settings ---------- */
+function viewMore() {
+  const items = [['expenses', 'Xərclər', 'wallet', 'Reklam, qablaşdırma və s.'], ['calc', 'Qiymət kalkulyatoru', 'calc', 'Hansı qiymətə satım?'], ['settings', 'Ayarlar', 'gear', 'Tariflər, kateqoriyalar, ixrac']];
+  return h('div', null, topbar('Daha çox'),
+    h('div', { class: 'list' }, items.map(([id, l, ic, sub]) => h('button', { class: 'item', onclick: () => go(id) },
+      h('div', { class: 'avatar' }, icon(ic)), h('div', { class: 'item-main' }, h('div', { class: 'item-title' }, l), h('div', { class: 'item-sub' }, sub)), icon('chev')))),
+    h('div', { class: 'small muted', style: 'text-align:center;margin-top:24px' }, S.user.email));
+}
+function viewSettings() {
+  const f = fees();
+  const feeInputs = Object.keys(f).map((k) => [k, h('input', { class: 'input', inputmode: 'decimal', value: String(f[k]).replace('.', ',') })]);
+  const ts = tiers();
+  const tierInputs = ts.map((t) => ({ min: h('input', { class: 'input', inputmode: 'decimal', value: String(t.min) }), ...Object.fromEntries(PACKAGES.map((p) => [p, h('input', { class: 'input', inputmode: 'decimal', value: String(t[p] ?? 0).replace('.', ',') })])) }));
+  const lowM = h('input', { class: 'input', inputmode: 'decimal', value: String(S.settings?.low_margin ?? 15).replace('.', ',') });
+  const newCat = h('input', { class: 'input', placeholder: 'Yeni kateqoriya' });
+  const saveTariffs = async (e) => {
+    const pf = Object.fromEntries(feeInputs.map(([k, i]) => [k, num(i.value) ?? 0]));
+    const dt = tierInputs.map((t) => ({ min: num(t.min.value) ?? 0, ...Object.fromEntries(PACKAGES.map((p) => [p, num(t[p].value) ?? 0])) }));
+    e.target.disabled = true;
+    try {
+      await run(async () => { const { data, error } = await sb.from('settings').update({ payment_fees: pf, delivery_tiers: dt, low_margin: num(lowM.value) ?? 15, updated_at: new Date().toISOString() }).eq('user_id', S.user.id).select().single(); if (error) throw error; S.settings = data; }, 'Tariflər yadda saxlandı');
+      render();
+    } finally { e.target.disabled = false; }
+  };
+  return h('div', null, topbar('Ayarlar'),
+    h('div', { class: 'card' },
+      h('div', { class: 'section-title' }, 'Ödəniş faizləri (%)'),
+      feeInputs.map(([k, i]) => h('div', { class: 'row2', style: 'align-items:center;margin-bottom:8px' }, h('span', null, k), i)),
+      h('div', { class: 'section-title', style: 'margin-top:16px' }, 'Çatdırılma haqqı (AZN)'),
+      h('div', { class: 'small muted', style: 'margin:-6px 0 8px' }, 'Sifariş məbləği “Başlanğıc”dan yuxarıdırsa, həmin sətir tətbiq olunur.'),
+      h('div', { style: 'overflow-x:auto' }, h('table', { class: 'tier-table' },
+        h('thead', null, h('tr', null, h('th', null, 'Başlanğıc'), PACKAGES.map((p) => h('th', null, p)))),
+        h('tbody', null, tierInputs.map((t) => h('tr', null, h('td', null, t.min), PACKAGES.map((p) => h('td', null, t[p]))))))),
+      h('div', { style: 'margin-top:14px' }, field('Aşağı marja həddi (%)', lowM)),
+      h('button', { class: 'btn primary block', onclick: saveTariffs }, 'Yadda saxla')
+    ),
+    h('div', { class: 'card section' },
+      h('div', { class: 'section-title' }, 'Kateqoriyalar'),
+      h('div', { class: 'chips', style: 'flex-wrap:wrap;margin-bottom:12px' }, S.categories.map((c) => h('button', { class: 'chip', title: 'Silmək üçün bas', onclick: () => confirmSheet('Kateqoriyanı sil?', `“${c.name}” siyahıdan silinəcək. Məhsullar dəyişməyəcək.`, 'Sil', async () => {
+        await run(async () => { const { error } = await sb.from('categories').delete().eq('id', c.id); if (error) throw error; S.categories = S.categories.filter((x) => x.id !== c.id); }, 'Silindi'); render();
+      }) }, c.name, ' ×'))),
+      h('div', { class: 'btn-row' }, newCat, h('button', { class: 'btn', style: 'flex:none', onclick: async () => {
+        const n = newCat.value.trim(); if (!n) return;
+        await run(async () => { const { data, error } = await sb.from('categories').insert({ name: n }).select().single(); if (error) throw error; S.categories.push(data); S.categories.sort((a, b) => a.name.localeCompare(b.name)); }, 'Əlavə edildi'); render();
+      } }, 'Əlavə et'))
+    ),
+    h('div', { class: 'card section' },
+      h('div', { class: 'section-title' }, 'Məlumatları yüklə (CSV)'),
+      h('div', { class: 'btn-row', style: 'flex-wrap:wrap' },
+        h('button', { class: 'btn', onclick: () => exportCSV('satislar') }, 'Satışlar'),
+        h('button', { class: 'btn', onclick: () => exportCSV('mehsullar') }, 'Məhsullar'),
+        h('button', { class: 'btn', onclick: () => exportCSV('xercler') }, 'Xərclər'))
+    ),
+    h('div', { class: 'card section' },
+      h('div', { class: 'kv' }, h('span', { class: 'muted' }, 'Hesab'), h('span', null, S.user.email)),
+      h('div', { class: 'small muted', style: 'margin:10px 0' }, 'Telefonda tətbiq kimi istifadə etmək üçün: brauzer menyusunda “Ana ekrana əlavə et” seç (iPhone-da Safari → Paylaş → Ana ekrana əlavə et).'),
+      h('button', { class: 'btn danger block', onclick: async () => { await sb.auth.signOut(); } }, 'Çıxış')
+    )
+  );
+}
+function exportCSV(kind) {
+  const esc = (v) => { const s = v == null ? '' : String(v); return /[",;\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const dec = (n) => n == null ? '' : String(round2(n)).replace('.', ',');
+  let rows;
+  if (kind === 'satislar') rows = [['Tarix', 'SKU', 'Məhsul', 'Kateqoriya', 'Say', 'Qiymət', 'Satış', 'Ödəniş', 'Status', 'Tutulma', 'Hesaba köçən', 'Alış dəyəri', 'Xalis qazanc', 'Qeyd'],
+    ...S.sales.map((s) => { const c = saleCalc(s); return [fmtDate(s.date), c.product.sku, c.product.name, c.product.category, s.qty, dec(s.unit_price), dec(c.revenue), s.payment_method, s.status, dec(c.ded), dec(c.payout), dec(c.cost), dec(c.profit), s.note]; })];
+  else if (kind === 'mehsullar') rows = [['SKU', 'Ad', 'Kateqoriya', 'Alış', 'Satış', 'Komissiya %', 'Bağlama', 'Alınıb', 'Satılıb', 'Qalıq', 'Status'],
+    ...S.products.map((p) => [p.sku, p.name, p.category, dec(p.purchase_price), dec(p.sale_price), dec(p.commission_pct), p.package_type, p.purchased_qty, soldQty(p.id), stockOf(p), stockStatus(p).label])];
+  else rows = [['Tarix', 'Növ', 'Təsvir', 'Məbləğ'], ...S.expenses.map((e) => [fmtDate(e.date), e.type, e.description, dec(e.amount)])];
+  const csv = '\ufeff' + rows.map((r) => r.map(esc).join(';')).join('\n');
+  const a = h('a', { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })), download: `${kind}-${localISO()}.csv` });
+  document.body.append(a); a.click(); a.remove();
+}
+
+/* ---------- boot ---------- */
+async function boot() {
+  const { data } = await sb.auth.getSession();
+  S.session = data.session; S.user = data.session?.user || null;
+  if (!S.user) { renderAuth(); return; }
+  try {
+    const { error } = await sb.rpc('init_my_account'); if (error) throw error;
+    await loadAll();
+  } catch (e) {
+    $app.replaceChildren(h('div', { class: 'auth' }, h('div', { class: 'auth-card' }, h('h1', null, 'Yüklənmədi'), h('p', { class: 'muted' }, errText(e)), h('button', { class: 'btn primary block', onclick: boot }, 'Yenidən cəhd et'))));
+    return;
+  }
+  const hv = location.hash.slice(1);
+  if (['panel', 'orders', 'products', 'expenses', 'calc', 'settings', 'more'].includes(hv)) S.view = hv;
+  render();
+}
+let recovering = false;
+sb.auth.onAuthStateChange((event, session) => {
+  if (event === 'PASSWORD_RECOVERY') { recovering = true; renderNewPassword(); return; }
+  if (recovering) return;
+  if (event === 'SIGNED_IN' && !S.user) boot();
+  if (event === 'SIGNED_OUT') { S.user = null; S.products = []; S.sales = []; S.expenses = []; $sheet.replaceChildren(); renderAuth(); }
+  if (session) S.session = session;
+});
+window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (v && v !== S.view && S.user) { S.view = v; render(); } });
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); S.installPrompt = e; if (S.user && S.view === 'panel') render(); });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+boot();
