@@ -355,22 +355,23 @@ function periodRange(period = S.period) {
   return { from: '0000-01-01', to: '9999-12-31', label: 'Bütün dövr', prev: null };
 }
 const inRange = (iso, r) => iso >= r.from && iso <= r.to;
+// Profit counts only money the user confirmed with "Pul köçdü" (payout_date set), by the date it arrived.
+function isPaid(s) { return s.status === 'Çatdırıldı' && !!s.payout_date && s.actual_deduction != null; }
 function summarize(r) {
   const sales = S.sales.filter((s) => inRange(s.date, r));
   const valid = sales.filter((s) => !VOID.includes(s.status));
-  const delivered = valid.filter((s) => s.status === 'Çatdırıldı');
   const pending = valid.filter((s) => PENDING.includes(s.status));
+  const paid = S.sales.filter((s) => isPaid(s) && inRange(s.payout_date, r));
   const sum = (arr, f) => round2(arr.reduce((t, s) => t + f(saleCalc(s)), 0));
   const exp = round2(S.expenses.filter((e) => inRange(e.date, r)).reduce((t, e) => t + e.amount, 0));
-  const dRev = sum(delivered, (c) => c.revenue), dProfit = sum(delivered, (c) => c.profit);
+  const pRev = sum(paid, (c) => c.revenue), pProfit = sum(paid, (c) => c.profit);
   return {
     revenue: sum(valid, (c) => c.revenue), orders: valid.length, units: valid.reduce((t, s) => t + s.qty, 0),
-    dRev, payout: sum(delivered, (c) => c.payout), deductions: sum(delivered, (c) => c.ded), cost: sum(delivered, (c) => c.cost),
-    grossProfit: dProfit, expenses: exp, net: round2(dProfit - exp), margin: dRev ? (dProfit - exp) / dRev : null,
+    paidCount: paid.length, pRev, payout: sum(paid, (c) => c.payout), deductions: sum(paid, (c) => c.ded), cost: sum(paid, (c) => c.cost),
+    grossProfit: pProfit, expenses: exp, net: round2(pProfit - exp), margin: pRev ? (pProfit - exp) / pRev : null,
     pendingCount: pending.length, pendingAmount: sum(pending, (c) => c.revenue),
     returned: sales.filter((s) => VOID.includes(s.status)).length,
-    overcharged: delivered.filter((s) => saleCalc(s).over > 0.1),
-    estimated: delivered.filter((s) => s.actual_deduction == null).length
+    overcharged: paid.filter((s) => saleCalc(s).over > 0.1)
   };
 }
 function payoutSummary() {
@@ -430,11 +431,11 @@ function viewPanel() {
     installCard, seedCard,
     periodChips,
     h('div', { class: 'kpis section', style: 'margin-top:12px' },
-      kpi('Xalis mənfəət · ' + r.label, money(cur.net), 'Marja ' + pct(cur.margin) + ' · xərclər ' + money(cur.expenses), { hero: true, delta: prev ? delta(cur.net, prev.net) : null }),
+      kpi('Xalis mənfəət · ' + r.label, money(cur.net), `${cur.paidCount} köçürülmüş ödəniş · marja ${pct(cur.margin)} · xərclər ${money(cur.expenses)}`, { hero: true, delta: prev ? delta(cur.net, prev.net) : null }),
       kpi('Satış', money(cur.revenue), intf(cur.orders) + ' sifariş · ' + intf(cur.units) + ' ədəd', { delta: prev ? delta(cur.revenue, prev.revenue) : null }),
-      kpi('Hesaba köçən', money(cur.payout), cur.estimated ? cur.estimated + ' sifarişdə təxminidir' : 'Çatdırılan: ' + money(cur.dRev)),
-      kpi('Ödəniş gözlənilir', money(ps.amount), ps.count ? `${ps.count} sifariş · ` + (ps.overdue.length ? `${ps.overdue.length} gecikir` : (ps.next.pi.left <= 0 ? 'bu gün' : `yaxını ${ps.next.pi.left} iş günü`)) : 'Gözlənilən ödəniş yoxdur', { onclick: ps.count ? () => { S.orderFilter = 'awaiting'; S.orderMonth = 'all'; go('orders'); } : null }),
-      kpi('Birmarket tutulması', money(cur.deductions), cur.dRev ? pct(cur.deductions / cur.dRev) + ' gəlirdən' : null),
+      kpi('Hesaba köçən', money(cur.payout), cur.paidCount ? `${cur.paidCount} ödəniş · satış ${money(cur.pRev)}` : 'Bu dövrdə qeyd olunmuş ödəniş yoxdur'),
+      kpi('Ödəniş gözlənilir (təxmini)', money(ps.amount), ps.count ? `${ps.count} sifariş · ` + (ps.overdue.length ? `${ps.overdue.length} gecikir` : (ps.next.pi.left <= 0 ? 'bu gün' : `yaxını ${ps.next.pi.left} iş günü`)) : 'Gözlənilən ödəniş yoxdur', { onclick: ps.count ? () => { S.orderFilter = 'awaiting'; S.orderMonth = 'all'; go('orders'); } : null }),
+      kpi('Birmarket tutulması', money(cur.deductions), cur.pRev ? pct(cur.deductions / cur.pRev) + ' gəlirdən' : null),
       kpi('Yoldadır', intf(cur.pendingCount) + ' sifariş', money(cur.pendingAmount), { onclick: () => { S.orderFilter = 'pending'; S.orderMonth = 'all'; go('orders'); } }),
       kpi('Anbar', intf(stockUnits) + ' ədəd', 'Alış ' + money(stockCost) + ' · satış ' + money(stockValue)),
       kpi('Bitən / azalan', intf(low.length) + ' məhsul', low.length ? 'Bax →' : 'Hamısı qaydasındadır', { onclick: low.length ? () => openLowStock(low) : null })
@@ -542,7 +543,9 @@ function saleList(list) {
       ),
       h('div', { class: 'item-right' },
         h('div', { class: 'item-amount num' }, money(c.revenue)),
-        !VOID.includes(s.status) ? h('div', { class: 'small num', style: 'color:' + (c.profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, (c.profit >= 0 ? '+' : '') + money(c.profit)) : null
+        VOID.includes(s.status) ? null : isPaid(s)
+          ? h('div', { class: 'small num', style: 'color:' + (c.profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, (c.profit >= 0 ? '+' : '') + money(c.profit))
+          : h('div', { class: 'small num muted', title: 'Təxmini — pul köçəndən sonra dəqiqləşəcək' }, '≈ ' + (c.profit >= 0 ? '+' : '') + money(c.profit))
       )
     );
   }));
@@ -638,7 +641,7 @@ function openSaleDetail(s) {
       h('div', { class: 'line' }, h('span', null, 'Hesaba köçən' + (actual ? ' (faktiki)' : ' (təxmini)')), h('span', null, money(c.payout))),
       h('div', { class: 'line' }, h('span', { class: 'muted' }, 'Birmarket tutulması'), h('span', { class: 'muted' }, money(c.ded))),
       h('div', { class: 'line' }, h('span', null, 'Alış dəyəri'), h('span', null, '−' + money(c.cost))),
-      h('div', { class: 'line total' }, h('span', null, 'Xalis qazanc' + (actual ? '' : ' (təxmini)')), h('span', { style: 'color:' + (c.profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, money(c.profit)))
+      h('div', { class: 'line total' }, h('span', null, 'Xalis qazanc' + (isPaid(s) ? '' : ' (təxmini)')), h('span', { style: 'color:' + (c.profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, money(c.profit)))
     ),
     c.over > 0.1 ? h('div', { class: 'note bad' }, `Birmarket tarifdən ${money(c.over)} artıq tutub (tarifə görə hesaba ${money(round2(c.revenue - c.est))} köçməli idi). Kabinetdə yoxla.`) : null,
     pi ? h('div', { class: 'card', style: 'box-shadow:none;background:var(--bg);margin-bottom:14px' },
