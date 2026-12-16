@@ -348,7 +348,8 @@ function summarize(r) {
     grossProfit: dProfit, expenses: exp, net: round2(dProfit - exp), margin: dRev ? (dProfit - exp) / dRev : null,
     pendingCount: pending.length, pendingAmount: sum(pending, (c) => c.revenue),
     returned: sales.filter((s) => VOID.includes(s.status)).length,
-    overcharged: delivered.filter((s) => saleCalc(s).over > 0.1)
+    overcharged: delivered.filter((s) => saleCalc(s).over > 0.1),
+    estimated: delivered.filter((s) => s.actual_deduction == null).length
   };
 }
 function delta(cur, prev) {
@@ -402,7 +403,7 @@ function viewPanel() {
     h('div', { class: 'kpis section', style: 'margin-top:12px' },
       kpi('Xalis mənfəət · ' + r.label, money(cur.net), 'Marja ' + pct(cur.margin) + ' · xərclər ' + money(cur.expenses), { hero: true, delta: prev ? delta(cur.net, prev.net) : null }),
       kpi('Satış', money(cur.revenue), intf(cur.orders) + ' sifariş · ' + intf(cur.units) + ' ədəd', { delta: prev ? delta(cur.revenue, prev.revenue) : null }),
-      kpi('Hesaba köçən', money(cur.payout), 'Çatdırılan: ' + money(cur.dRev)),
+      kpi('Hesaba köçən', money(cur.payout), cur.estimated ? cur.estimated + ' sifarişdə təxminidir' : 'Çatdırılan: ' + money(cur.dRev), { onclick: cur.estimated ? () => { S.orderFilter = 'done'; S.orderMonth = 'all'; go('orders'); } : null }),
       kpi('Birmarket tutulması', money(cur.deductions), cur.dRev ? pct(cur.deductions / cur.dRev) + ' gəlirdən' : null),
       kpi('Yoldadır', intf(cur.pendingCount) + ' sifariş', money(cur.pendingAmount), { onclick: () => { S.orderFilter = 'pending'; S.orderMonth = 'all'; go('orders'); } }),
       kpi('Anbar', intf(stockUnits) + ' ədəd', 'Alış ' + money(stockCost) + ' · satış ' + money(stockValue)),
@@ -506,7 +507,7 @@ function saleList(list) {
       h('div', { class: 'item-main' },
         h('div', { class: 'item-title' }, c.product.name || 'Silinmiş məhsul'),
         h('div', { class: 'item-sub num' }, fmtDate(s.date) + ' · ' + s.qty + ' × ' + money(s.unit_price)),
-        h('div', { style: 'margin-top:4px;display:flex;gap:6px;flex-wrap:wrap' }, statusPill(s.status), c.over > 0.1 ? h('span', { class: 'pill bad' }, 'Artıq tutulub') : null)
+        h('div', { style: 'margin-top:4px;display:flex;gap:6px;flex-wrap:wrap' }, statusPill(s.status), c.over > 0.1 ? h('span', { class: 'pill bad' }, 'Artıq tutulub') : null, s.status === 'Çatdırıldı' && s.actual_deduction == null ? h('span', { class: 'pill info' }, 'Məbləğ yazılmayıb') : null)
       ),
       h('div', { class: 'item-right' },
         h('div', { class: 'item-amount num' }, money(c.revenue)),
@@ -541,12 +542,50 @@ function viewOrders() {
     saleList(list)
   );
 }
+// Ask how much Birmarket really transferred; store it as the actual deduction (revenue − payout).
+function payoutInput(s, c) {
+  const cur = s.actual_deduction != null ? round2(c.revenue - s.actual_deduction) : null;
+  return h('input', { class: 'input', inputmode: 'decimal', placeholder: 'Təxmini: ' + money(round2(c.revenue - c.est)), value: cur != null ? String(cur).replace('.', ',') : '' });
+}
+function readPayout(input, c) {
+  const raw = input.value.trim();
+  if (raw === '') return { ok: true, ded: null };
+  const v = num(raw);
+  if (v == null || v < 0) return { ok: false };
+  if (v > c.revenue) return { ok: false, msg: 'Hesaba köçən pul satış məbləğindən çox ola bilməz' };
+  return { ok: true, ded: round2(c.revenue - v) };
+}
+function openPayoutPrompt(s, after) {
+  const c = saleCalc(s);
+  const input = payoutInput(s, c);
+  let close;
+  const save = async (ded) => {
+    const patch = { status: 'Çatdırıldı', delivered_date: s.delivered_date || localISO(), actual_deduction: ded };
+    await run(async () => { const { error } = await sb.from('sales').update(patch).eq('id', s.id); if (error) throw error; Object.assign(s, patch); }, 'Çatdırıldı ✓');
+    close(); render(); after && after();
+  };
+  close = openSheet('Hesaba nə qədər köçdü?', h('div', null,
+    h('div', { class: 'selected-product' }, productAvatar(c.product), h('div', { style: 'min-width:0' }, h('div', { class: 'item-title' }, c.product.name || ''), h('div', { class: 'small muted num' }, `Satış: ${money(c.revenue)}`))),
+    field('Hesaba köçən pul (AZN)', input, 'Birmarket kabinetində bu sifariş üçün köçürülən məbləği yaz.'),
+    h('div', { class: 'breakdown num small' },
+      h('div', { class: 'line' }, h('span', null, 'Tətbiqin təxmini hesabı'), h('span', null, money(round2(c.revenue - c.est)))),
+      h('div', { class: 'line' }, h('span', null, 'Təxmini tutulma'), h('span', null, money(c.est)))),
+    h('button', { class: 'btn primary block', style: 'margin-bottom:10px', onclick: () => {
+      const r = readPayout(input, c);
+      if (!r.ok || r.ded == null) return toast(r.msg || 'Məbləği yaz');
+      save(r.ded);
+    } }, 'Yadda saxla'),
+    h('button', { class: 'btn block', onclick: () => save(s.actual_deduction ?? null) }, 'Sonra yazaram')
+  ));
+}
 function openSaleDetail(s) {
   const c = saleCalc(s);
   const p = c.product;
-  const dedInput = h('input', { class: 'input', inputmode: 'decimal', placeholder: 'Təxmini: ' + money(c.est), value: s.actual_deduction != null ? String(s.actual_deduction).replace('.', ',') : '' });
+  const actual = s.actual_deduction != null;
+  const input = payoutInput(s, c);
   let close;
   const setStatus = async (st) => {
+    if (st === 'Çatdırıldı' && s.status !== 'Çatdırıldı') { close(); openPayoutPrompt(s); return; }
     const patch = { status: st, delivered_date: st === 'Çatdırıldı' ? (s.delivered_date || localISO()) : s.delivered_date };
     await run(async () => { const { error } = await sb.from('sales').update(patch).eq('id', s.id); if (error) throw error; Object.assign(s, patch); }, 'Status: ' + st);
     close(); render();
@@ -556,19 +595,20 @@ function openSaleDetail(s) {
     h('div', { class: 'field' }, h('label', null, 'Status'), h('div', { class: 'status-grid' }, STATUSES.map((st) => h('button', { class: 'chip' + (s.status === st ? ' active' : ''), onclick: () => setStatus(st) }, st)))),
     h('div', { class: 'breakdown num' },
       h('div', { class: 'line' }, h('span', null, `Satış (${s.qty} × ${money(s.unit_price)})`), h('span', null, money(c.revenue))),
-      h('div', { class: 'line' }, h('span', null, 'Birmarket tutulması' + (s.actual_deduction != null ? ' (faktiki)' : ' (təxmini)')), h('span', null, '−' + money(c.ded))),
-      h('div', { class: 'line' }, h('span', null, 'Hesaba köçən'), h('span', null, money(c.payout))),
+      h('div', { class: 'line' }, h('span', null, 'Hesaba köçən' + (actual ? ' (faktiki)' : ' (təxmini)')), h('span', null, money(c.payout))),
+      h('div', { class: 'line' }, h('span', { class: 'muted' }, 'Birmarket tutulması'), h('span', { class: 'muted' }, money(c.ded))),
       h('div', { class: 'line' }, h('span', null, 'Alış dəyəri'), h('span', null, '−' + money(c.cost))),
-      h('div', { class: 'line total' }, h('span', null, 'Xalis qazanc'), h('span', { style: 'color:' + (c.profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, money(c.profit)))
+      h('div', { class: 'line total' }, h('span', null, 'Xalis qazanc' + (actual ? '' : ' (təxmini)')), h('span', { style: 'color:' + (c.profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, money(c.profit)))
     ),
-    c.over > 0.1 ? h('div', { class: 'note bad' }, `Birmarket artıq tutub: ${money(c.over)} (tarifə görə ${money(c.est)} olmalı idi). Kabinetdə yoxla.`) : null,
+    c.over > 0.1 ? h('div', { class: 'note bad' }, `Birmarket tarifdən ${money(c.over)} artıq tutub (tarifə görə hesaba ${money(round2(c.revenue - c.est))} köçməli idi). Kabinetdə yoxla.`) : null,
+    s.status === 'Çatdırıldı' && !actual ? h('div', { class: 'note info' }, 'Hesaba köçən məbləği yaz ki, qazanc dəqiq hesablansın.') : null,
     s.note ? h('div', { class: 'note info' }, s.note) : null,
-    field('Birmarket faktiki nə qədər tutub? (AZN)', dedInput, 'Kabinetdəki rəqəmi yaz. Boş qalsa, təxmini hesablanır.'),
+    field('Hesaba köçən pul (faktiki, AZN)', input, 'Kabinetdəki rəqəmi yaz. Boş qalsa, təxmini hesablanır.'),
     h('div', { class: 'btn-row', style: 'margin-bottom:10px' },
       h('button', { class: 'btn primary', onclick: async () => {
-        const v = dedInput.value.trim() === '' ? null : num(dedInput.value);
-        if (dedInput.value.trim() !== '' && v == null) return toast('Rəqəm düzgün deyil');
-        await run(async () => { const { error } = await sb.from('sales').update({ actual_deduction: v }).eq('id', s.id); if (error) throw error; s.actual_deduction = v; }, 'Yadda saxlandı');
+        const r = readPayout(input, c);
+        if (!r.ok) return toast(r.msg || 'Rəqəm düzgün deyil');
+        await run(async () => { const { error } = await sb.from('sales').update({ actual_deduction: r.ded }).eq('id', s.id); if (error) throw error; s.actual_deduction = r.ded; }, 'Yadda saxlandı');
         close(); render();
       } }, 'Yadda saxla')),
     h('div', { class: 'btn-row' },
@@ -652,17 +692,19 @@ function openSaleSheet(existing) {
       const row = { product_id: p.id, qty: st.qty, unit_price: round2(st.price), payment_method: st.method, status: st.status, date: st.date || localISO(), note: st.note.trim() || null,
         delivered_date: st.status === 'Çatdırıldı' ? (existing?.delivered_date || localISO()) : (existing?.delivered_date ?? null) };
       try {
+        let saved;
         await run(async () => {
           if (existing) {
             const { data, error } = await sb.from('sales').update(row).eq('id', existing.id).select().single(); if (error) throw error;
-            Object.assign(existing, normSale(data));
+            Object.assign(existing, normSale(data)); saved = existing;
           } else {
             const { data, error } = await sb.from('sales').insert(row).select().single(); if (error) throw error;
-            S.sales.unshift(normSale(data));
+            saved = normSale(data); S.sales.unshift(saved);
             S.sales.sort((a, b) => b.date.localeCompare(a.date) || b.created_at.localeCompare(a.created_at));
           }
         }, existing ? 'Yadda saxlandı' : 'Satış qeyd edildi ✓');
         close(); render();
+        if (saved.status === 'Çatdırıldı' && saved.actual_deduction == null) openPayoutPrompt(saved);
       } catch { saveBtn.disabled = false; }
     } }, existing ? 'Yadda saxla' : 'Satışı qeyd et');
     body.replaceChildren(
