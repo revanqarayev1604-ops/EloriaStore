@@ -131,6 +131,38 @@ function unitEconomics(p, method = 'Bank kartı') {
   const profit = round2(sale - ded - (Number(p.purchase_price) || 0));
   return { ded, profit, margin: sale ? profit / sale : null };
 }
+const BUCKET = 'product-images';
+function imageUrl(path) { return path ? sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl : null; }
+function productAvatar(p, big) {
+  const url = imageUrl(p && p.image_path);
+  const box = h('div', { class: 'avatar' + (big ? ' big' : '') + (url ? ' has-img' : '') }, initials(p && p.name));
+  if (url) {
+    const img = h('img', { src: url, alt: '', loading: 'lazy', decoding: 'async' });
+    img.addEventListener('error', () => { img.remove(); box.classList.remove('has-img'); });
+    box.append(img);
+  }
+  return box;
+}
+// Shrink a photo to max 900px JPEG before upload, so it loads fast and stays under the 2 MB limit.
+async function compressImage(file, max = 900) {
+  const bmp = await createImageBitmap(file).catch(() => null);
+  let w, hgt, src = bmp;
+  if (!bmp) {
+    src = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file); });
+  }
+  w = src.width; hgt = src.height;
+  const k = Math.min(1, max / Math.max(w, hgt));
+  const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(hgt * k);
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+  return await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.82));
+}
+async function uploadProductImage(productId, blob) {
+  const path = `${S.user.id}/${productId}-${Date.now()}.jpg`;
+  const { error } = await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg', upsert: false, cacheControl: '31536000' });
+  if (error) throw error;
+  return path;
+}
+async function removeProductImage(path) { if (path) await sb.storage.from(BUCKET).remove([path]); }
 function statusPill(st) {
   const cls = st === 'Çatdırıldı' ? 'ok' : VOID.includes(st) ? 'bad' : 'warn';
   return h('span', { class: 'pill ' + cls }, st);
@@ -470,7 +502,7 @@ function saleList(list) {
   return h('div', { class: 'list' }, list.map((s) => {
     const c = saleCalc(s);
     return h('button', { class: 'item', onclick: () => openSaleDetail(s) },
-      h('div', { class: 'avatar' }, initials(c.product.name)),
+      productAvatar(c.product),
       h('div', { class: 'item-main' },
         h('div', { class: 'item-title' }, c.product.name || 'Silinmiş məhsul'),
         h('div', { class: 'item-sub num' }, fmtDate(s.date) + ' · ' + s.qty + ' × ' + money(s.unit_price)),
@@ -520,7 +552,7 @@ function openSaleDetail(s) {
     close(); render();
   };
   close = openSheet('Sifariş', h('div', null,
-    h('div', { class: 'selected-product' }, h('div', { class: 'avatar' }, initials(p.name)), h('div', { style: 'min-width:0' }, h('div', { style: 'font-weight:700' }, p.name || 'Silinmiş məhsul'), h('div', { class: 'small muted' }, (p.sku || '') + ' · ' + fmtDate(s.date)))),
+    h('div', { class: 'selected-product' }, productAvatar(p), h('div', { style: 'min-width:0' }, h('div', { style: 'font-weight:700' }, p.name || 'Silinmiş məhsul'), h('div', { class: 'small muted' }, (p.sku || '') + ' · ' + fmtDate(s.date)))),
     h('div', { class: 'field' }, h('label', null, 'Status'), h('div', { class: 'status-grid' }, STATUSES.map((st) => h('button', { class: 'chip' + (s.status === st ? ' active' : ''), onclick: () => setStatus(st) }, st)))),
     h('div', { class: 'breakdown num' },
       h('div', { class: 'line' }, h('span', null, `Satış (${s.qty} × ${money(s.unit_price)})`), h('span', null, money(c.revenue))),
@@ -574,7 +606,7 @@ function openSaleSheet(existing) {
         listEl.replaceChildren(...(items.length ? items.map((p) => {
           const stock = stockOf(p);
           return h('button', { class: 'pick', onclick: () => { st.product = p; st.price = p.sale_price; draw(); } },
-            h('div', { class: 'avatar' }, initials(p.name)),
+            productAvatar(p),
             h('div', { class: 'item-main' }, h('div', { class: 'item-title' }, p.name), h('div', { class: 'item-sub' }, p.sku + ' · ' + p.category)),
             h('div', { class: 'item-right' }, h('div', { class: 'item-amount num' }, money(p.sale_price)), h('span', { class: 'pill ' + (stock > 0 ? 'ok' : 'bad') }, stock > 0 ? 'Stok: ' + stock : 'Bitib')));
         }) : [h('div', { class: 'empty' }, 'Tapılmadı')]));
@@ -635,7 +667,7 @@ function openSaleSheet(existing) {
     } }, existing ? 'Yadda saxla' : 'Satışı qeyd et');
     body.replaceChildren(
       h('div', { class: 'selected-product' },
-        h('div', { class: 'avatar' }, initials(p.name)),
+        productAvatar(p),
         h('div', { style: 'flex:1;min-width:0' }, h('div', { class: 'item-title' }, p.name), h('div', { class: 'small muted' }, `${p.sku} · stok: ${stock}`)),
         !existing ? h('button', { class: 'btn sm', onclick: () => { st.product = null; draw(); } }, 'Dəyiş') : null),
       h('div', { class: 'row2' }, field('Say', stepper), field('Qiymət (AZN)', priceInput)),
@@ -654,7 +686,7 @@ function openSaleSheet(existing) {
 function productItem(p) {
   const ss = stockStatus(p), stock = stockOf(p), ue = unitEconomics(p);
   return h('button', { class: 'item', onclick: () => openProductDetail(p) },
-    h('div', { class: 'avatar' }, initials(p.name)),
+    productAvatar(p),
     h('div', { class: 'item-main' },
       h('div', { class: 'item-title' }, p.name),
       h('div', { class: 'item-sub' }, p.sku + ' · ' + p.category),
@@ -687,9 +719,9 @@ function viewProducts() {
 }
 function openProductDetail(p) {
   const ue = unitEconomics(p), stock = stockOf(p), sold = soldQty(p.id);
-  const restocks = [];
   let close;
   close = openSheet(p.name, h('div', null,
+    p.image_path ? h('img', { class: 'product-hero', src: imageUrl(p.image_path), alt: p.name }) : null,
     h('div', { class: 'card', style: 'box-shadow:none;background:var(--bg);margin-bottom:14px' },
       [['SKU', p.sku], ['Kateqoriya', p.category], ['Alış qiyməti', money(p.purchase_price)], ['Satış qiyməti', money(p.sale_price)], ['Komissiya', String(p.commission_pct).replace('.', ',') + '%'], ['Bağlama', p.package_type],
         ['Alınıb / satılıb / qalıq', `${p.purchased_qty} / ${sold} / ${stock}`], ['Təxmini tutulma, 1 ədəd', money(ue.ded)], ['Xalis qazanc, 1 ədəd', money(ue.profit)], ['Marja', pct(ue.margin)]]
@@ -705,7 +737,6 @@ function openProductDetail(p) {
         close(); render();
       } }, p.archived ? 'Arxivdən çıxar' : 'Arxivə at'))
   ));
-  void restocks;
 }
 function openSaleSheetFor(p) {
   openSaleSheet();
@@ -719,7 +750,7 @@ function openRestock(p) {
   const upd = h('input', { type: 'checkbox', checked: true, id: 'updcost' });
   let close;
   close = openSheet('Stok əlavə et', h('div', null,
-    h('div', { class: 'selected-product' }, h('div', { class: 'avatar' }, initials(p.name)), h('div', null, h('div', { style: 'font-weight:700' }, p.name), h('div', { class: 'small muted' }, 'İndiki qalıq: ' + stockOf(p)))),
+    h('div', { class: 'selected-product' }, productAvatar(p), h('div', null, h('div', { style: 'font-weight:700' }, p.name), h('div', { class: 'small muted' }, 'İndiki qalıq: ' + stockOf(p)))),
     h('div', { class: 'row2' }, field('Alınan say', qty), field('Alış qiyməti, 1 ədəd', cost)),
     field('Tarix', date),
     h('label', { class: 'small', style: 'display:flex;gap:8px;align-items:center;margin-bottom:14px' }, upd, 'Məhsulun alış qiymətini bu qiymətlə yenilə'),
@@ -764,8 +795,33 @@ function openProductForm(p) {
   };
   [buy, sell, comm].forEach((i) => i.addEventListener('input', upd)); pkg.addEventListener('change', upd);
   upd();
+
+  // photo picker: newBlob = chosen photo, removeImg = user wants to delete the current one
+  let newBlob = null, removeImg = false;
+  const fileInput = h('input', { type: 'file', accept: 'image/*', class: 'hidden' });
+  const photoBox = h('div', { class: 'photo-pick' });
+  const drawPhoto = () => {
+    const url = newBlob ? URL.createObjectURL(newBlob) : (!removeImg && d.image_path ? imageUrl(d.image_path) : null);
+    photoBox.replaceChildren(
+      h('button', { type: 'button', class: 'photo-thumb', 'aria-label': 'Şəkil seç', onclick: () => fileInput.click() },
+        url ? h('img', { src: url, alt: '' }) : h('span', { class: 'photo-plus' }, '+', h('small', null, 'Şəkil'))),
+      h('div', { class: 'photo-actions' },
+        h('button', { type: 'button', class: 'btn sm', onclick: () => fileInput.click() }, url ? 'Şəkli dəyiş' : 'Şəkil əlavə et'),
+        url ? h('button', { type: 'button', class: 'btn sm ghost', onclick: () => { newBlob = null; removeImg = true; drawPhoto(); } }, 'Sil') : null,
+        h('div', { class: 'small muted' }, 'Kamera ilə çək və ya qalereyadan seç'))
+    );
+  };
+  fileInput.addEventListener('change', async () => {
+    const f = fileInput.files && fileInput.files[0]; fileInput.value = '';
+    if (!f) return;
+    try { newBlob = await compressImage(f); removeImg = false; drawPhoto(); }
+    catch { toast('Bu şəkli açmaq olmadı'); }
+  });
+  drawPhoto();
+
   let close;
   close = openSheet(isNew ? 'Yeni məhsul' : 'Məhsulu redaktə et', h('div', null,
+    photoBox, fileInput,
     field('Məhsulun adı', name),
     h('div', { class: 'row2' }, field('SKU', sku), field('Kateqoriya', cat)),
     h('div', { class: 'row2' }, field('Alış qiyməti (AZN)', buy), field('Satış qiyməti (AZN)', sell)),
@@ -778,8 +834,16 @@ function openProductForm(p) {
       e.target.disabled = true;
       try {
         await run(async () => {
-          if (isNew) { const { data, error } = await sb.from('products').insert(row).select().single(); if (error) throw error; S.products.push(normProduct(data)); }
-          else { const { data, error } = await sb.from('products').update(row).eq('id', p.id).select().single(); if (error) throw error; Object.assign(p, normProduct(data)); }
+          let target;
+          if (isNew) { const { data, error } = await sb.from('products').insert(row).select().single(); if (error) throw error; target = normProduct(data); S.products.push(target); }
+          else { const { data, error } = await sb.from('products').update(row).eq('id', p.id).select().single(); if (error) throw error; Object.assign(p, normProduct(data)); target = p; }
+          if (newBlob || removeImg) {
+            const old = target.image_path;
+            const path = newBlob ? await uploadProductImage(target.id, newBlob) : null;
+            const { error } = await sb.from('products').update({ image_path: path }).eq('id', target.id); if (error) throw error;
+            target.image_path = path;
+            if (old && old !== path) removeProductImage(old).catch(() => {});
+          }
         }, isNew ? 'Məhsul əlavə edildi' : 'Yadda saxlandı');
         close(); render();
       } catch (err) { e.target.disabled = false; if (/duplicate|unique/i.test(err.message || '')) toast('Bu SKU artıq var'); }
