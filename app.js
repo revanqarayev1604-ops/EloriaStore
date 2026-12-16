@@ -1040,5 +1040,10 @@ sb.auth.onAuthStateChange((event, session) => {
 });
 window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (v && v !== S.view && S.user) { S.view = v; render(); } });
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); S.installPrompt = e; if (S.user && S.view === 'panel') render(); });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => reg.update()).catch(() => {});
+  // when a new version takes over, reload once so the new screens appear
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });
+}
 boot();
