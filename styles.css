@@ -329,3 +329,15 @@ body.ro .bottom-nav { grid-template-columns: repeat(4, 1fr); }
   :root[data-accent=teal]:not([data-theme=light]) .btn.primary, :root[data-accent=teal]:not([data-theme=light]) .fab, :root[data-accent=teal]:not([data-theme=light]) .side-sell { color: #042f2c; }
 }
 :root[data-accent=teal][data-theme=dark] .btn.primary, :root[data-accent=teal][data-theme=dark] .fab, :root[data-accent=teal][data-theme=dark] .side-sell { color: #042f2c; }
+
+/* opening screen */
+.splash { background: linear-gradient(160deg, #0f766e, #0e7490); color: #fff; }
+.splash-in { display: flex; flex-direction: column; align-items: center; animation: splash-pop .5s ease-out both; }
+.splash-logo { width: 120px; height: 120px; border-radius: 30px; box-shadow: 0 0 0 4px rgba(255,255,255,.22), 0 14px 40px rgba(0,0,0,.3); }
+.splash-name { font-size: 34px; font-weight: 800; letter-spacing: -.5px; margin-top: 18px; }
+.splash-sub { font-size: 15px; opacity: .8; margin-top: 4px; }
+@keyframes splash-pop { from { opacity: 0; transform: scale(.85); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .splash-in { animation: none; } }
+.auth-brand { display: flex; flex-direction: column; align-items: center; text-align: center; margin-bottom: 6px; }
+.auth-brand .logo-mark { width: 88px; height: 88px; border-radius: 24px; }
+.auth-brand .brand-name { font-size: 26px; font-weight: 800; margin-top: 12px; }

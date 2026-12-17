@@ -33,7 +33,7 @@ const S = {
 const THEMES = [['auto', 'Avtomatik'], ['light', 'İşıqlı'], ['dark', 'Tünd']];
 const ACCENTS = [['indigo', 'İndiqo', '#4f46e5'], ['teal', 'Firuzəyi', '#0f766e']];
 function applyTheme(t = localStorage.getItem('theme') || 'auto') {
-  const root = document.documentElement, accent = localStorage.getItem('accent') || 'indigo';
+  const root = document.documentElement, accent = localStorage.getItem('accent') || 'teal';
   if (t === 'auto') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', t);
   if (accent === 'indigo') root.removeAttribute('data-accent'); else root.setAttribute('data-accent', accent);
   const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
@@ -45,7 +45,7 @@ function themeCard() {
   return h('div', { class: 'card section' },
     h('div', { class: 'section-title' }, 'Rəng'),
     h('div', { class: 'theme-seg', role: 'group', 'aria-label': 'Rəng', style: 'margin-bottom:14px' }, ACCENTS.map(([id, l, col]) => {
-      const on = (localStorage.getItem('accent') || 'indigo') === id;
+      const on = (localStorage.getItem('accent') || 'teal') === id;
       return h('button', { class: on ? 'active' : '', 'aria-pressed': String(on), onclick: () => { localStorage.setItem('accent', id); applyTheme(); render(); } }, h('span', { class: 'accent-dot', style: 'background:' + col }), l);
     })),
     h('div', { class: 'section-title' }, 'Görünüş'),
@@ -144,7 +144,7 @@ function dedLines(revenue, commissionPct, method, pkg, deliv) {
     deliv ? ['Logistika (sifarişdəki payı, ' + deliv.pkg + ')', deliv.fee] : ['Logistika (' + pkg + ')', deliveryFee(revenue, pkg)],
   ].map(([l, v]) => h('div', { class: 'line sub' }, h('span', null, '· ' + l), h('span', null, '−' + money(v))));
 }
-const logoMark = (style) => h('img', { class: 'logo-mark', src: 'icons/icon.svg', alt: 'EloriaStore', style: style || '' });
+const logoMark = (style) => h('img', { class: 'logo-mark', src: 'icons/icon.svg?v=3', alt: 'EloriaStore', style: style || '' });
 const productById = (id) => S.products.find((p) => p.id === id);
 // Several products in one Birmarket order share one delivery fee: it is worked out on the order
 // total with the biggest package, then split over the lines by their share of the revenue.
@@ -361,9 +361,9 @@ function renderAuth(mode = 'login', msg) {
     err, btn
   );
   $app.replaceChildren(h('div', { class: 'auth' }, h('div', { class: 'auth-card' },
-    logoMark(),
+    h('div', { class: 'auth-brand' }, logoMark(), h('div', { class: 'brand-name' }, 'EloriaStore')),
     h('h1', null, mode === 'login' ? 'Xoş gəldin' : mode === 'signup' ? 'Hesab yarat' : 'Parolu unutdum'),
-    h('p', { class: 'muted' }, h('b', { style: 'color:var(--text)' }, 'EloriaStore'), ' — Birmarket satışların, məhsulların və mənfəətin bir yerdə.'),
+    h('p', { class: 'muted' }, 'Birmarket satışların, məhsulların və mənfəətin bir yerdə.'),
     form,
     h('div', { class: 'auth-switch' },
       mode === 'login' ? [h('button', { class: 'link', type: 'button', onclick: () => renderAuth('reset') }, 'Parolu unutdum')]
@@ -1569,7 +1569,10 @@ function exportCSV(kind) {
 
 /* ---------- boot ---------- */
 async function boot() {
-  const { data } = await sb.auth.getSession();
+  const sess = sb.auth.getSession();
+  // keep the opening screen (logo + name) up for a moment so it doesn't just flash
+  await new Promise((r) => setTimeout(r, Math.max(0, 900 - performance.now())));
+  const { data } = await sess;
   S.session = data.session; S.user = data.session?.user || null;
   if (!S.user) { renderAuth(); return; }
   try {
