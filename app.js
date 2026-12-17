@@ -800,7 +800,7 @@ function viewPanel() {
   const hero = h('div', { class: 'kpi hero dash-hero' },
     h('div', { class: 'label' }, 'Xalis mənfəət · ' + r.label, prev ? delta(cur.net, prev.net) : null),
     h('div', { class: 'value num' }, money(cur.net)),
-    h('div', { class: 'hero-stats' }, heroStat('Gəlir (köçən)', money(cur.payout)), heroStat('Bütün xərclər', money(totalCosts)), heroStat('Marja', pct(cur.margin))));
+    h('div', { class: 'hero-stats' }, heroStat('Gəlir (köçən)', money(cur.payout)), heroStat('Alış + xərclər', money(totalCosts)), heroStat('Marja', pct(cur.margin))));
   const alert = (cls, text, onclick) => h('button', { class: 'alert-row ' + cls, onclick: onclick || null, disabled: onclick ? null : true }, h('span', { class: 'adot' }), h('span', { class: 'atext' }, text), onclick ? icon('chev') : null);
   const alerts = [
     ps.overdue.length ? alert('bad', `${ps.overdue.length} sifarişin pulu ${payoutDays()} iş günündə köçməyib (${money(ps.overdue.reduce((t, x) => t + x.c.payout, 0))})`, () => { S.orderFilter = 'awaiting'; go('orders'); }) : null,
@@ -812,25 +812,26 @@ function viewPanel() {
     topbar('Panel', reportBtn),
     installCard, seedCard,
     periodChips,
-    h('div', { class: 'dash-top' },
-      h('div', { class: 'dash-left' }, hero, incomeExpenseCard(cur, r)),
-      h('div', { class: 'dash-right' },
-        h('div', { class: 'kpis kpis-2' },
-          kpi('Sifarişlər', intf(cur.orders), money(cur.revenue) + (cur.returned ? ` · ${cur.returned} qaytarılıb` : ''), { delta: prev ? delta(cur.revenue, prev.revenue) : null, onclick: () => { S.orderFilter = 'all'; go('orders'); } }),
-          kpi('Yoldadır', intf(cur.pendingCount), money(cur.pendingAmount), { onclick: () => { S.orderFilter = 'pending'; S.orderMonth = 'all'; go('orders'); } }),
-          kpi('Gözlənilən köçürmə', money(exp.payout), exp.count ? `${exp.count} sifariş · qazanc ≈ ${money(exp.profit)}` : 'Açıq sifariş yoxdur', { onclick: ps.count ? () => { S.orderFilter = 'awaiting'; S.orderMonth = 'all'; go('orders'); } : null }),
-          kpi('Anbar (alış dəyəri)', money(stockCost), `${intf(stockUnits)} ədəd · satışda ${money(stockValue)}`, { onclick: () => go('products') })),
-        alerts.length ? h('div', { class: 'card alerts' }, alerts) : null,
-        h('div', { class: 'card' },
+    h('div', { class: 'dash-grid' },
+      h('div', { class: 'dash-col' },
+        h('div', { class: 'o1' }, hero),
+        h('div', { class: 'o4' }, incomeExpenseCard(cur, r)),
+        h('div', { class: 'card o5' },
           h('div', { class: 'section-title' }, S.period === 'all' ? 'Aylıq satış' : 'Günlük satış', h('span', { class: 'small muted', style: 'font-weight:500' }, money(cur.revenue))),
           h('div', { class: 'legend' }, h('span', null, h('i', { style: 'background:var(--primary)' }), 'Çatdırılıb'), h('span', null, h('i', { style: 'background:var(--pending)' }), 'Yoldadır')),
-          salesChart(r)))),
-    h('div', { class: 'dash-two section' },
-      h('div', { class: 'card' }, h('div', { class: 'section-title' }, 'Məhsullar üzrə qazanc və marja'), topProducts(cur)),
-      h('div', { class: 'card' }, h('div', { class: 'section-title' }, 'Kateqoriyalar üzrə satış'), categoryBars(r))),
-    h('div', { class: 'section' },
+          salesChart(r))),
+      h('div', { class: 'dash-col' },
+        h('div', { class: 'kpis kpis-2 o2' },
+          kpi('Sifarişlər', intf(cur.orders), money(cur.revenue) + ' satış' + (cur.returned ? ` · ${cur.returned} qaytarılıb` : ''), { delta: prev ? delta(cur.revenue, prev.revenue) : null, onclick: () => { S.orderFilter = 'all'; go('orders'); } }),
+          kpi('Yoldadır', intf(cur.pendingCount), cur.pendingCount ? money(cur.pendingAmount) + ' dəyərində' : 'Yolda sifariş yoxdur', { onclick: () => { S.orderFilter = 'pending'; S.orderMonth = 'all'; go('orders'); } }),
+          kpi('Gözlənilən köçürmə', money(exp.payout), exp.count ? `${exp.count} sifariş · +${money(exp.profit)}` : 'Açıq sifariş yoxdur', { onclick: ps.count ? () => { S.orderFilter = 'awaiting'; S.orderMonth = 'all'; go('orders'); } : null }),
+          kpi('Anbar (alış dəyəri)', money(stockCost), `${intf(stockUnits)} əd. · satışda ${money(stockValue)}`, { onclick: () => go('products') })),
+        alerts.length ? h('div', { class: 'card alerts o3' }, alerts) : null,
+        h('div', { class: 'card o6' }, h('div', { class: 'section-title' }, 'Məhsullar üzrə qazanc və marja'), topProducts(cur)),
+        h('div', { class: 'card o7' }, h('div', { class: 'section-title' }, 'Kateqoriyalar üzrə satış'), categoryBars(r)))),
+    h('div', { class: 'section dash-recent' },
       h('div', { class: 'section-title' }, 'Son satışlar', h('button', { class: 'link small', onclick: () => go('orders') }, 'Hamısı')),
-      saleList(S.sales.slice(0, 5)))
+      saleList(S.sales.slice(0, 6)))
   );
 }
 function monthOptions() {
@@ -860,7 +861,10 @@ function salesChart(r) {
     b.pen = round2(ss.filter((s) => PENDING.includes(s.status)).reduce((t, s) => t + saleCalc(s).revenue, 0));
     b.n = ss.length;
   }
-  const max = Math.max(1, ...buckets.map((b) => b.del + b.pen));
+  const raw = Math.max(1, ...buckets.map((b) => b.del + b.pen));
+  const mag = Math.pow(10, Math.floor(Math.log10(raw / 4)));
+  const step = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((st) => st * 4 >= raw);
+  const ticks = Math.ceil(raw / step), max = step * ticks;
   // size the drawing to the card so axis text stays ~11px on a phone as on a computer
   const vw = window.innerWidth || 600;
   const W = Math.round(Math.max(300, Math.min(600, vw >= 900 ? (Math.min(vw - 240, 1024) - 120) / 2 : vw - 64))), H = Math.round(W * 0.42), padL = 34, padB = 22, padT = 8;
@@ -869,10 +873,10 @@ function salesChart(r) {
   const svg = document.createElementNS(ns, 'svg'); svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', 'Satış qrafiki');
   const mk = (tag, a) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); return e; };
   const y = (v) => H - padB - (v / max) * (H - padB - padT);
-  for (let i = 0; i <= 3; i++) {
-    const v = max * i / 3, yy = y(v);
+  for (let i = 0; i <= ticks; i++) {
+    const v = step * i, yy = y(v);
     svg.append(mk('line', { x1: padL, x2: W, y1: yy, y2: yy, class: 'gridline' }));
-    const t = mk('text', { x: padL - 6, y: yy + 4, 'text-anchor': 'end', class: 'axis' }); t.textContent = Math.round(v); svg.append(t);
+    const t = mk('text', { x: padL - 6, y: yy + 4, 'text-anchor': 'end', class: 'axis' }); t.textContent = v >= 1000 ? (v / 1000).toLocaleString('az') + 'k' : String(Math.round(v * 10) / 10).replace('.', ','); svg.append(t);
   }
   const every = Math.ceil(buckets.length / 10);
   const wrap = h('div', { class: 'chart' });

@@ -571,3 +571,16 @@ button.ps-cell { cursor: pointer; }
 .more-chev { color: var(--muted); display: flex; } .more-chev svg { width: 18px; height: 18px; }
 .more-foot { display: grid; gap: 10px; text-align: center; max-width: 420px; margin-left: auto; margin-right: auto; }
 @media (min-width: 900px) { .more-row:hover { background: var(--bg); } }
+
+/* panel grid: two balanced columns on a computer, one ordered column on a phone */
+.dash-grid { display: flex; flex-direction: column; gap: 14px; }
+.dash-col { display: contents; }
+.dash-grid .o1 { order: 1; } .dash-grid .o2 { order: 2; } .dash-grid .o3 { order: 3; } .dash-grid .o4 { order: 4; }
+.dash-grid .o5 { order: 5; } .dash-grid .o6 { order: 6; } .dash-grid .o7 { order: 7; }
+.dash-grid > .dash-col > * { min-width: 0; }
+@media (min-width: 900px) {
+  .dash-grid { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); align-items: start; }
+  .dash-col { display: grid; gap: 14px; align-content: start; min-width: 0; }
+  .dash-recent .list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .dash-recent .list > * { min-width: 0; }
+}
