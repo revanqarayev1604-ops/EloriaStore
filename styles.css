@@ -283,3 +283,8 @@ body.ro .bottom-nav { grid-template-columns: repeat(4, 1fr); }
 .act-row:last-child { border-bottom: 0; }
 .act-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
 .act-sum { font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+
+.order-box { background: var(--bg); border-radius: 12px; padding: 10px 12px; margin-bottom: 14px; }
+.order-box .kv { padding: 3px 0; font-size: 14px; }
+.order-line { width: 100%; background: none; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; display: flex; justify-content: space-between; gap: 8px; }
+.order-line.current { font-weight: 700; color: var(--primary); }
