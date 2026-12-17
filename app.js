@@ -24,7 +24,7 @@ const S = {
   settings: null, categories: [], products: [], sales: [], expenses: [],
   view: 'panel', period: 'month', customMonth: null,
   orderFilter: 'all', orderMonth: 'all', orderSearch: '',
-  productSearch: '', productCat: 'all', showArchived: false, productView: localStorage.getItem('productView') || 'list',
+  productSearch: '', productCat: 'all', showArchived: false, productView: ['list', '2', '3'].includes(localStorage.getItem('productView')) ? localStorage.getItem('productView') : 'list',
   installPrompt: null
 };
 
@@ -78,6 +78,9 @@ function errText(e) {
 }
 
 const ICONS = {
+  vlist: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.2" fill="currentColor"/><circle cx="4.5" cy="12" r="1.2" fill="currentColor"/><circle cx="4.5" cy="18" r="1.2" fill="currentColor"/></svg>',
+  vgrid4: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>',
+  vgrid6: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="2" y="4" width="6" height="7" rx="1.5"/><rect x="9" y="4" width="6" height="7" rx="1.5"/><rect x="16" y="4" width="6" height="7" rx="1.5"/><rect x="2" y="13" width="6" height="7" rx="1.5"/><rect x="9" y="13" width="6" height="7" rx="1.5"/><rect x="16" y="13" width="6" height="7" rx="1.5"/></svg>',
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>',
   orders: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>',
   box: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/></svg>',
@@ -851,10 +854,10 @@ function productCard(p) {
   );
 }
 function viewToggle() {
-  const opts = [['list', 'Siyahı'], ['1', '1'], ['2', '2']];
-  return h('div', { class: 'seg', role: 'group', 'aria-label': 'Görünüş' }, opts.map(([id, l]) =>
-    h('button', { class: S.productView === id ? 'active' : '', 'aria-pressed': String(S.productView === id), title: id === 'list' ? 'Siyahı görünüşü' : 'Sırada ' + id + ' məhsul',
-      onclick: () => { S.productView = id; localStorage.setItem('productView', id); render(); } }, l)));
+  const opts = [['list', 'vlist', 'Siyahı'], ['2', 'vgrid4', 'Sırada 2 məhsul'], ['3', 'vgrid6', 'Sırada 3 məhsul']];
+  return h('div', { class: 'seg', role: 'group', 'aria-label': 'Görünüş' }, opts.map(([id, ic, label]) =>
+    h('button', { class: S.productView === id ? 'active' : '', 'aria-pressed': String(S.productView === id), 'aria-label': label, title: label,
+      onclick: () => { S.productView = id; localStorage.setItem('productView', id); render(); } }, icon(ic))));
 }
 function viewProducts() {
   const q = S.productSearch.trim().toLowerCase();

@@ -237,15 +237,14 @@ button { cursor: pointer; }
 .search-row { display: flex; gap: 8px; align-items: stretch; margin-bottom: 12px; }
 .search-row .search { flex: 1; min-width: 0; margin-bottom: 0; }
 .seg { display: flex; background: var(--card); border-radius: 12px; padding: 3px; box-shadow: var(--shadow); flex: none; }
-.seg button { border: 0; background: transparent; padding: 0 12px; border-radius: 9px; font: inherit; font-size: 13px; font-weight: 600; color: var(--muted); min-height: 38px; cursor: pointer; }
+.seg button { border: 0; background: transparent; padding: 0 9px; display: grid; place-items: center; border-radius: 9px; font: inherit; font-size: 13px; font-weight: 600; color: var(--muted); min-height: 38px; cursor: pointer; }
 .seg button.active { background: var(--primary); color: #fff; }
 .pcards { display: grid; gap: 10px; }
-.pcards.cols-1 { grid-template-columns: 1fr; }
+.pcards.cols-3 { grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .pcards.cols-2 { grid-template-columns: 1fr 1fr; }
-@media (min-width: 900px) { .pcards.cols-1 { grid-template-columns: repeat(2, 1fr); } .pcards.cols-2 { grid-template-columns: repeat(4, 1fr); } }
+@media (min-width: 900px) { .pcards.cols-2 { grid-template-columns: repeat(4, 1fr); } .pcards.cols-3 { grid-template-columns: repeat(6, 1fr); } }
 .pcard { background: var(--card); border: 0; border-radius: 16px; box-shadow: var(--shadow); padding: 0; overflow: hidden; text-align: left; display: flex; flex-direction: column; font: inherit; color: inherit; cursor: pointer; }
 .pcard-photo { position: relative; aspect-ratio: 1 / 1; background: var(--bg); display: grid; place-items: center; }
-.pcards.cols-1 .pcard-photo { aspect-ratio: 4 / 3; }
 .pcard-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .pcard-photo.noimg { background: var(--primary-soft); color: var(--primary); font-weight: 700; font-size: 28px; }
 .pcard-body { padding: 10px 12px 12px; min-width: 0; }
@@ -255,3 +254,12 @@ button { cursor: pointer; }
 
 .chip.chip-out { color: var(--bad); }
 .chip.chip-out.active { background: var(--bad); color: #fff; border-color: var(--bad); }
+
+.seg .ico svg { width: 19px; height: 19px; }
+.pcards.cols-3 .pcard-body { padding: 7px 8px 9px; }
+.pcards.cols-3 .pcard-title { font-size: 13px; }
+.pcards.cols-3 .item-sub { display: none; }
+.pcards.cols-3 .item-amount { font-size: 14px; }
+.pcards.cols-3 .pcard-price .small { display: none; }
+.pcards.cols-3 .pill { font-size: 11px; padding: 2px 6px; }
+.pcards.cols-3 .pcard-photo.noimg { font-size: 20px; }
