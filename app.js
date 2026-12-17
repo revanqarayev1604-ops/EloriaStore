@@ -118,6 +118,7 @@ function dedLines(revenue, commissionPct, method, pkg) {
     ['Logistika (' + pkg + ')', deliveryFee(revenue, pkg)],
   ].map(([l, v]) => h('div', { class: 'line sub' }, h('span', null, '· ' + l), h('span', null, '−' + money(v))));
 }
+const logoMark = (style) => h('img', { class: 'logo-mark', src: 'icons/icon.svg', alt: 'EloriaStore', style: style || '' });
 const productById = (id) => S.products.find((p) => p.id === id);
 function saleCalc(s) {
   const p = productById(s.product_id) || {};
@@ -310,9 +311,9 @@ function renderAuth(mode = 'login', msg) {
     err, btn
   );
   $app.replaceChildren(h('div', { class: 'auth' }, h('div', { class: 'auth-card' },
-    h('div', { class: 'logo-mark' }, 'S'),
+    logoMark(),
     h('h1', null, mode === 'login' ? 'Xoş gəldin' : mode === 'signup' ? 'Hesab yarat' : 'Parolu unutdum'),
-    h('p', { class: 'muted' }, 'Birmarket satışların, məhsulların və mənfəətin bir yerdə.'),
+    h('p', { class: 'muted' }, h('b', { style: 'color:var(--text)' }, 'EloriaStore'), ' — Birmarket satışların, məhsulların və mənfəətin bir yerdə.'),
     form,
     h('div', { class: 'auth-switch' },
       mode === 'login' ? [h('button', { class: 'link', type: 'button', onclick: () => renderAuth('signup') }, 'Hesab yarat'), ' · ', h('button', { class: 'link', type: 'button', onclick: () => renderAuth('reset') }, 'Parolu unutdum')]
@@ -324,7 +325,7 @@ function renderNewPassword() {
   const pass = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', minlength: '6', required: true });
   const err = h('div', { class: 'error hidden' });
   $app.replaceChildren(h('div', { class: 'auth' }, h('div', { class: 'auth-card' },
-    h('div', { class: 'logo-mark' }, 'S'), h('h1', null, 'Yeni parol'),
+    logoMark(), h('h1', null, 'Yeni parol'),
     h('form', {
       onsubmit: async (ev) => {
         ev.preventDefault();
@@ -351,7 +352,7 @@ function render() {
   const views = { panel: viewPanel, orders: viewOrders, products: viewProducts, expenses: viewExpenses, calc: viewCalc, settings: viewSettings, more: viewMore };
   const content = (views[S.view] || viewPanel)();
   const side = h('aside', { class: 'sidebar' },
-    h('div', { class: 'brand' }, h('div', { class: 'logo-mark' }, 'S'), 'Satıcı'),
+    h('div', { class: 'brand' }, logoMark(), 'EloriaStore'),
     h('button', { class: 'side-btn side-sell', onclick: () => openSaleSheet() }, icon('plus'), 'Satış et'),
     NAV.map((n) => h('button', { class: 'side-btn' + (S.view === n.id ? ' active' : ''), onclick: () => go(n.id) }, icon(n.icon), n.label)),
     h('div', { class: 'side-foot' }, S.user.email)
@@ -479,7 +480,7 @@ function viewPanel() {
   ) : null;
 
   const installCard = S.installPrompt ? h('div', { class: 'card install-card', style: 'margin-bottom:16px' },
-    h('div', { class: 'logo-mark', style: 'width:40px;height:40px;font-size:18px;border-radius:12px' }, 'S'),
+    logoMark('width:40px;height:40px;border-radius:12px'),
     h('div', { style: 'flex:1' }, h('div', { style: 'font-weight:700' }, 'Ana ekrana əlavə et'), h('div', { class: 'small muted' }, 'Tətbiq kimi bir toxunuşla aç.')),
     h('button', { class: 'btn primary sm', onclick: async () => { S.installPrompt.prompt(); await S.installPrompt.userChoice; S.installPrompt = null; render(); } }, 'Əlavə et')
   ) : null;
