@@ -503,3 +503,5 @@ button.ps-cell { cursor: pointer; }
 .pcards.cols-3 .prod-card .pcard-title { font-size: 12.5px; line-height: 1.25; min-height: 2.5em; }
 .pcards.cols-3 .prod-card .pcard-price { margin-top: 4px; }
 .pcards.cols-3 .pc-pills { margin-top: 4px; }
+.pcards.cols-3 .pc-pills { gap: 3px; }
+.pcards.cols-3 .pc-pills .pill { font-size: 10.5px; padding: 2px 5px; letter-spacing: -.01em; }

@@ -1252,7 +1252,6 @@ function cardPhoto(p) {
 function productCard(p) {
   const ue = unitEconomics(p), sold = soldQty(p.id);
   const photo = cardPhoto(p);
-  photo.append(h('span', { class: 'pc-badge ' + marginTone(ue.margin) }, pct(ue.margin)));
   return h('button', { class: 'pcard prod-card', onclick: () => openProductDetail(p) },
     photo,
     h('div', { class: 'pcard-body' },
@@ -1262,7 +1261,7 @@ function productCard(p) {
         h('div', { class: 'pcard-price' },
           h('span', { class: 'item-amount num' }, money(p.sale_price)),
           h('span', { class: 'small num', style: 'color:' + (ue.profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, (ue.profit >= 0 ? '+' : '') + money(ue.profit))),
-        h('div', { class: 'pc-pills' }, stockPill(p), sold ? h('span', { class: 'pill info pc-sold' }, sold + ' satılıb') : null, p.archived ? h('span', { class: 'pill info' }, 'Arxivdə') : null))));
+        h('div', { class: 'pc-pills' }, stockPill(p), h('span', { class: 'pill ' + marginTone(ue.margin) }, pct(ue.margin)), sold ? h('span', { class: 'pill info pc-sold' }, sold + ' satılıb') : null, p.archived ? h('span', { class: 'pill info' }, 'Arxivdə') : null))));
 }
 function viewToggle(key = 'productView') {
   const opts = [['list', 'vlist', 'Siyahı'], ['2', 'vgrid4', 'Sırada 2'], ['3', 'vgrid6', 'Sırada 3']];
