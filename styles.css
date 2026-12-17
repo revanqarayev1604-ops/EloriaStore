@@ -232,3 +232,23 @@ button { cursor: pointer; }
 .cpick-item:hover, .cpick-item:focus-visible { background: var(--primary-soft); }
 .cpick-chosen { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px; background: var(--primary-soft); }
 .cpick-chosen > div { flex: 1; }
+
+/* product view toggle + cards */
+.search-row { display: flex; gap: 8px; align-items: stretch; margin-bottom: 12px; }
+.search-row .search { flex: 1; min-width: 0; margin-bottom: 0; }
+.seg { display: flex; background: var(--card); border-radius: 12px; padding: 3px; box-shadow: var(--shadow); flex: none; }
+.seg button { border: 0; background: transparent; padding: 0 12px; border-radius: 9px; font: inherit; font-size: 13px; font-weight: 600; color: var(--muted); min-height: 38px; cursor: pointer; }
+.seg button.active { background: var(--primary); color: #fff; }
+.pcards { display: grid; gap: 10px; }
+.pcards.cols-1 { grid-template-columns: 1fr; }
+.pcards.cols-2 { grid-template-columns: 1fr 1fr; }
+@media (min-width: 900px) { .pcards.cols-1 { grid-template-columns: repeat(2, 1fr); } .pcards.cols-2 { grid-template-columns: repeat(4, 1fr); } }
+.pcard { background: var(--card); border: 0; border-radius: 16px; box-shadow: var(--shadow); padding: 0; overflow: hidden; text-align: left; display: flex; flex-direction: column; font: inherit; color: inherit; cursor: pointer; }
+.pcard-photo { position: relative; aspect-ratio: 1 / 1; background: var(--bg); display: grid; place-items: center; }
+.pcards.cols-1 .pcard-photo { aspect-ratio: 4 / 3; }
+.pcard-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pcard-photo.noimg { background: var(--primary-soft); color: var(--primary); font-weight: 700; font-size: 28px; }
+.pcard-body { padding: 10px 12px 12px; min-width: 0; }
+.pcard-title { font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.3; }
+.pcards.cols-2 .item-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pcard-price { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
