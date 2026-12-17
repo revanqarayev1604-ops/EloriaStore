@@ -25,7 +25,7 @@ const S = {
   settings: null, categories: [], products: [], sales: [], expenses: [],
   view: 'panel', period: 'month', customMonth: null,
   orderFilter: 'all', orderMonth: 'all', orderSearch: '',
-  productSearch: '', productCat: 'all', showArchived: false, productView: savedView('productView'), orderView: savedView('orderView'),
+  productSearch: '', productCat: 'all', showArchived: false, productView: savedView('productView'), orderView: savedView('orderView'), expenseView: savedView('expenseView'),
   installPrompt: null
 };
 
@@ -965,7 +965,10 @@ function openProductForm(p) {
   const name = h('input', { class: 'input', value: d.name, placeholder: 'Məs. Led işıq 10 m' });
   const sku = h('input', { class: 'input', value: d.sku });
   const catNames = [...new Set([...S.categories.map((c) => c.name), d.category])];
-  const cat = select(catNames, d.category);
+  const cat = select([...catNames.map((c) => [c, c]), ['__new', '+ Yeni kateqoriya…']], d.category);
+  const newCat = h('input', { class: 'input', placeholder: 'Yeni kateqoriyanın adı', maxlength: '40', style: 'display:none;margin-top:8px' });
+  cat.addEventListener('change', () => { const on = cat.value === '__new'; newCat.style.display = on ? '' : 'none'; if (on) newCat.focus(); });
+  const catBox = h('div', null, cat, newCat);
   const buy = h('input', { class: 'input', inputmode: 'decimal', value: String(d.purchase_price ?? '').replace('.', ','), placeholder: '0,00' });
   const sell = h('input', { class: 'input', inputmode: 'decimal', value: String(d.sale_price ?? '').replace('.', ','), placeholder: '0,00' });
   const comm = h('input', { class: 'input', inputmode: 'decimal', value: String(d.commission_pct ?? '').replace('.', ','), placeholder: 'Məs. 15' });
@@ -1015,14 +1018,27 @@ function openProductForm(p) {
   close = openSheet(isNew ? 'Yeni məhsul' : 'Məhsulu redaktə et', h('div', null,
     photoBox, fileInput,
     field('Məhsulun adı', name),
-    h('div', { class: 'row2' }, field('SKU', sku), field('Kateqoriya', cat)),
+    h('div', { class: 'row2' }, field('SKU', sku), field('Kateqoriya', catBox)),
     h('div', { class: 'row2' }, field('Alış qiyməti (AZN)', buy), field('Satış qiyməti (AZN)', sell)),
     field('Birmarket kateqoriyası', picker, 'Seçəndə komissiya avtomatik yazılır'),
     h('div', { class: 'row2' }, field('Komissiya %', comm), field('Bağlama tipi', pkg, 'Paket: 1 kq-a qədər')),
     h('div', { class: 'row2' }, field(isNew ? 'Alınan say' : 'Cəmi alınan say', qty), field('Minimum stok', minS)),
     preview,
     h('button', { class: 'btn primary block', onclick: async (e) => {
-      const row = { name: name.value.trim(), sku: sku.value.trim() || nextSku(), category: cat.value, purchase_price: num(buy.value) ?? 0, sale_price: num(sell.value) ?? 0, commission_pct: num(comm.value) ?? 0, package_type: pkg.value, bm_category: bmCat, purchased_qty: Math.max(0, parseInt(qty.value, 10) || 0), min_stock: minS.value === '' ? null : Math.max(0, parseInt(minS.value, 10) || 0) };
+      if (!name.value.trim()) return toast('Məhsulun adını yaz');
+      let catVal = cat.value;
+      if (catVal === '__new') {
+        catVal = newCat.value.trim().replace(/\s+/g, ' ');
+        if (!catVal) { newCat.focus(); return toast('Yeni kateqoriyanın adını yaz'); }
+        const ex = S.categories.find((c) => c.name.toLocaleLowerCase('az') === catVal.toLocaleLowerCase('az'));
+        if (ex) catVal = ex.name;
+        else {
+          const { data, error } = await sb.from('categories').insert({ name: catVal }).select().single();
+          if (error) return toast('Kateqoriya yaradılmadı: ' + error.message);
+          S.categories.push(data); S.categories.sort((a, b) => a.name.localeCompare(b.name));
+        }
+      }
+      const row = { name: name.value.trim(), sku: sku.value.trim() || nextSku(), category: catVal, purchase_price: num(buy.value) ?? 0, sale_price: num(sell.value) ?? 0, commission_pct: num(comm.value) ?? 0, package_type: pkg.value, bm_category: bmCat, purchased_qty: Math.max(0, parseInt(qty.value, 10) || 0), min_stock: minS.value === '' ? null : Math.max(0, parseInt(minS.value, 10) || 0) };
       if (!row.name) return toast('Məhsulun adını yaz');
       e.target.disabled = true;
       try {
@@ -1045,6 +1061,16 @@ function openProductForm(p) {
 }
 
 /* ---------- Expenses ---------- */
+function expenseCard(e) {
+  return h('button', { class: 'pcard', onclick: () => openExpenseForm(e) },
+    h('div', { class: 'pcard-photo noimg exp' }, initials(e.type)),
+    h('div', { class: 'pcard-body' },
+      h('div', { class: 'pcard-title' }, e.type),
+      h('div', { class: 'item-sub num sale-date' }, fmtDate(e.date)),
+      e.description ? h('div', { class: 'item-sub exp-desc' }, e.description) : null,
+      h('div', { class: 'pcard-price' }, h('span', { class: 'item-amount num' }, '−' + money(e.amount))))
+  );
+}
 function viewExpenses() {
   const r = periodRange('month');
   const monthTotal = round2(S.expenses.filter((e) => inRange(e.date, r)).reduce((t, e) => t + e.amount, 0));
@@ -1052,7 +1078,8 @@ function viewExpenses() {
     topbar('Xərclər', h('button', { class: 'btn primary sm', onclick: () => openExpenseForm() }, icon('plus'), 'Xərc')),
     h('div', { class: 'kpis' }, h('div', { class: 'kpi' }, h('div', { class: 'label' }, 'Bu ay'), h('div', { class: 'value num' }, money(monthTotal))),
       h('div', { class: 'kpi' }, h('div', { class: 'label' }, 'Bütün dövr'), h('div', { class: 'value num' }, money(S.expenses.reduce((t, e) => t + e.amount, 0))))),
-    h('div', { class: 'section' }, S.expenses.length ? h('div', { class: 'list' }, S.expenses.map((e) => h('button', { class: 'item', onclick: () => openExpenseForm(e) },
+    h('div', { class: 'search-row', style: 'justify-content:flex-end;margin-top:12px' }, viewToggle('expenseView')),
+    h('div', { class: 'section' }, S.expenses.length ? S.expenseView !== 'list' ? h('div', { class: 'pcards cols-' + S.expenseView }, S.expenses.map(expenseCard)) : h('div', { class: 'list' }, S.expenses.map((e) => h('button', { class: 'item', onclick: () => openExpenseForm(e) },
       h('div', { class: 'avatar' }, initials(e.type)),
       h('div', { class: 'item-main' }, h('div', { class: 'item-title' }, e.type), h('div', { class: 'item-sub' }, fmtDate(e.date) + (e.description ? ' · ' + e.description : ''))),
       h('div', { class: 'item-right' }, h('div', { class: 'item-amount num' }, '−' + money(e.amount))))))
