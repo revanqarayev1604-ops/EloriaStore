@@ -9,6 +9,19 @@ const STATUSES = ['Təhvilə hazır', 'Kuryerdə', 'Yolda', 'Çatdırıldı', 'Q
 const PENDING = ['Təhvilə hazır', 'Kuryerdə', 'Yolda'];
 const VOID = ['Qaytarıldı', 'Ləğv edildi'];
 const PACKAGES = ['Paket', 'Standart', 'KQT', 'KQT+'];
+// Birmarket parcel classes: if any one limit is exceeded, the parcel moves to the bigger class.
+const PKG_HINT = {
+  Paket: 'Paket: 1 kq-a qədər, həcm 3,8 litrə qədər, ən uzun tərəf 35 sm-ə qədər',
+  Standart: 'Standart: 1–30 kq, həcm 3,8–120 litr, ən uzun tərəf 35 sm – 1,2 m',
+  KQT: 'KQT (iri): 30 kq-dan çox, həcm 120 litrdən çox və ya tərəf 1,2 m-dən uzun',
+  'KQT+': 'KQT+ (çox iri): 60 kq-dan çox, həcm 460 litrdən çox, tərəf 1,2 m-dən uzun'
+};
+function pkgField(pkg) {
+  const hint = h('div', { class: 'small muted' });
+  const set = () => { hint.textContent = (PKG_HINT[pkg.value] || '') + '. Bir həddi keçsə, böyük tipə düşür.'; };
+  pkg.addEventListener('change', set); set();
+  return h('div', { class: 'field' }, h('label', null, 'Bağlama tipi'), pkg, hint);
+}
 const EXPENSE_TYPES = ['Reklam', 'Qablaşdırma', 'Çatdırılma', 'Nəqliyyat', 'İcarə və kommunal', 'Vergi', 'Digər'];
 const MONTHS = ['Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'İyun', 'İyul', 'Avqust', 'Sentyabr', 'Oktyabr', 'Noyabr', 'Dekabr'];
 const DEFAULT_FEES = { 'Bank kartı': 1.5, 'Kredit': 1.5, 'Taksit 3 ay': 1.5, 'Taksit 6 ay': 4.0, 'Taksit 12 ay': 6.0, 'Taksit 18 ay': 8.2, 'Taksit 24 ay': 10.2 };
@@ -1187,7 +1200,7 @@ function openProductForm(p) {
     h('div', { class: 'row2' }, field('SKU', sku), field('Kateqoriya', catBox)),
     h('div', { class: 'row2' }, field('Alış qiyməti (AZN)', buy), field('Satış qiyməti (AZN)', sell)),
     field('Birmarket kateqoriyası', picker, 'Seçəndə komissiya avtomatik yazılır'),
-    h('div', { class: 'row2' }, field('Komissiya %', comm), field('Bağlama tipi', pkg, 'Paket: 1 kq-a qədər')),
+    h('div', { class: 'row2' }, field('Komissiya %', comm), pkgField(pkg)),
     h('div', { class: 'row2' }, field(isNew ? 'Alınan say' : 'Cəmi alınan say', qty), field('Minimum stok', minS)),
     preview,
     h('button', { class: 'btn primary block', onclick: async (e) => {
@@ -1341,7 +1354,7 @@ function viewCalc() {
     h('div', { class: 'card' },
       h('div', { class: 'row2' }, field('Alış qiyməti (AZN)', buy), field('İstədiyin marja %', margin)),
       field('Birmarket kateqoriyası', picker, 'Məhsulun növünü yaz və seç: komissiya özü yazılır'),
-      h('div', { class: 'row2' }, field('Komissiya %', comm), field('Bağlama tipi', pkg)),
+      h('div', { class: 'row2' }, field('Komissiya %', comm), pkgField(pkg)),
       field('Ödəniş üsulu', method)),
     h('div', { class: 'section' }, out));
 }
