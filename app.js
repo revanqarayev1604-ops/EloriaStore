@@ -471,13 +471,7 @@ function viewPanel() {
   const kpi = (label, value, sub, extra = {}) => h('div', { class: 'kpi' + (extra.hero ? ' hero' : ''), role: extra.onclick ? 'button' : null, onclick: extra.onclick || null, style: extra.onclick ? 'cursor:pointer' : null },
     h('div', { class: 'label' }, label, extra.delta || null), h('div', { class: 'value num' }, value), sub ? h('div', { class: 'sub num' }, sub) : null);
 
-  const seedCard = (!S.settings?.seeded && S.products.length === 0) ? h('div', { class: 'card section', style: 'margin-top:0;margin-bottom:16px' },
-    h('div', { style: 'font-weight:700;margin-bottom:4px' }, 'Köhnə cədvəldəki məlumatları yüklə'),
-    h('div', { class: 'muted small', style: 'margin-bottom:12px' }, 'Google cədvəlindəki 28 məhsul və 7 satış bir kliklə tətbiqə əlavə olunacaq.'),
-    h('div', { class: 'btn-row' },
-      h('button', { class: 'btn primary', onclick: async (e) => { e.target.disabled = true; try { await run(async () => { const { error } = await sb.rpc('seed_my_data'); if (error) throw error; await loadAll(); }, 'Məlumatlar yükləndi'); render(); } catch { e.target.disabled = false; } } }, 'Yüklə'),
-      h('button', { class: 'btn', onclick: () => go('products') }, 'Sıfırdan başla'))
-  ) : null;
+  const seedCard = null;
 
   const installCard = S.installPrompt ? h('div', { class: 'card install-card', style: 'margin-bottom:16px' },
     logoMark('width:40px;height:40px;border-radius:12px'),
