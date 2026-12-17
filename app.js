@@ -1261,6 +1261,81 @@ function openMemberSheet(m) {
     }); } }, 'Girişi bağla') : null
   ));
 }
+const fmtDT = (iso) => { const d = new Date(iso), p = (n) => String(n).padStart(2, '0'); return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+const ACT = { insert: ['Əlavə etdi', 'ok'], update: ['Dəyişdi', 'info'], delete: ['Sildi', 'bad'], restore: ['Bərpa', 'warn'] };
+const TBL = { sales: 'Satış', products: 'Məhsul', expenses: 'Xərc', stock_purchases: 'Stok', backups: 'Ehtiyat' };
+function actorName(id) {
+  if (!id || id === S.user.id) return 'Sən';
+  const m = (S.members || []).find((x) => x.user_id === id);
+  return m ? m.email : 'Silinmiş şərik';
+}
+function activityRow(a) {
+  const [verb, cls] = ACT[a.action] || [a.action, 'info'];
+  return h('div', { class: 'act-row' },
+    h('div', { class: 'act-top' }, h('span', { class: 'pill ' + cls }, (TBL[a.tbl] || a.tbl) + ' · ' + verb), h('span', { class: 'small muted num' }, fmtDT(a.at))),
+    h('div', { class: 'act-sum' }, a.summary.replace(/(\d)\.(\d)/g, '$1,$2')),
+    h('div', { class: 'small muted' }, actorName(a.actor)));
+}
+async function loadActivity(limit) {
+  if (!S.members) await loadMembers();
+  const { data, error } = await sb.from('activity').select('*').order('at', { ascending: false }).limit(limit);
+  if (error) throw error; return data;
+}
+function activityCard() {
+  const box = h('div', null, h('div', { class: 'small muted' }, 'Yüklənir…'));
+  loadActivity(8).then((rows) => box.replaceChildren(...[
+    rows.length ? h('div', { class: 'act-list' }, rows.map(activityRow)) : h('div', { class: 'small muted' }, 'Hələ heç bir dəyişiklik yoxdur. Bundan sonra kim nə əlavə edir, dəyişir və ya silir, burada görünəcək.'),
+    rows.length >= 8 ? h('button', { class: 'btn block', style: 'margin-top:10px', onclick: openActivitySheet }, 'Hamısına bax') : null
+  ].filter(Boolean))).catch((e) => box.replaceChildren(h('div', { class: 'note warn' }, errText(e))));
+  return h('div', { class: 'card section' }, h('div', { class: 'section-title' }, 'Fəaliyyət tarixçəsi'),
+    h('div', { class: 'small muted', style: 'margin-bottom:10px' }, 'Kim nə vaxt nəyi əlavə edib, dəyişib və ya silib.'), box);
+}
+function openActivitySheet() {
+  const box = h('div', null, h('div', { class: 'small muted' }, 'Yüklənir…'));
+  openSheet('Fəaliyyət tarixçəsi', box);
+  loadActivity(300).then((rows) => box.replaceChildren(h('div', { class: 'act-list' }, rows.map(activityRow)))).catch((e) => box.replaceChildren(h('div', { class: 'note warn' }, errText(e))));
+}
+const BK = { auto: 'Avtomatik', manual: 'Əl ilə', before_restore: 'Bərpadan əvvəl' };
+function backupsCard() {
+  const box = h('div', null, h('div', { class: 'small muted' }, 'Yüklənir…'));
+  const load = async () => {
+    const { data, error } = await sb.from('backups').select('id, kind, counts, created_at').order('created_at', { ascending: false }).limit(40);
+    if (error) throw error;
+    box.replaceChildren(
+      h('button', { class: 'btn primary block', style: 'margin-bottom:12px', onclick: async (e) => {
+        e.currentTarget.disabled = true;
+        try { const { error } = await sb.rpc('backup_now'); if (error) throw error; toast('Ehtiyat nüsxə çıxarıldı'); await load(); } catch (er) { toast(errText(er)); e.currentTarget.disabled = false; }
+      } }, 'İndi ehtiyat nüsxə çıxar'),
+      data.length ? h('div', { class: 'list' }, data.map((b) => h('button', { class: 'item', onclick: () => openBackupSheet(b) },
+        h('div', { class: 'avatar' }, icon('box')),
+        h('div', { class: 'item-main' }, h('div', { class: 'item-title num' }, fmtDT(b.created_at)),
+          h('div', { class: 'item-sub' }, `${BK[b.kind] || b.kind} · ${b.counts.products} məhsul · ${b.counts.sales} satış · ${b.counts.expenses} xərc`)),
+        icon('chev'))))
+        : h('div', { class: 'small muted' }, 'Hələ ehtiyat nüsxə yoxdur.'));
+  };
+  load().catch((e) => box.replaceChildren(h('div', { class: 'note warn' }, errText(e))));
+  return h('div', { class: 'card section' }, h('div', { class: 'section-title' }, 'Ehtiyat nüsxələr'),
+    h('div', { class: 'small muted', style: 'margin-bottom:12px' }, 'Hər gecə avtomatik çıxarılır, son 30 gün saxlanılır. Səhvən nəsə silinsə, istənilən günə qayıda bilərsən. Məhsul şəkilləri ehtiyat nüsxəyə daxil deyil.'),
+    box);
+}
+function openBackupSheet(b) {
+  let close;
+  close = openSheet('Ehtiyat nüsxə', h('div', null,
+    h('div', { class: 'card', style: 'box-shadow:none;background:var(--bg);margin-bottom:14px' },
+      [['Tarix', fmtDT(b.created_at)], ['Növ', BK[b.kind] || b.kind], ['Məhsul', b.counts.products], ['Satış', b.counts.sales], ['Xərc', b.counts.expenses]]
+        .map(([k, v]) => h('div', { class: 'kv' }, h('span', { class: 'muted' }, k), h('span', { class: 'num' }, String(v))))),
+    h('button', { class: 'btn block', style: 'margin-bottom:10px', onclick: async () => {
+      try {
+        const { data, error } = await sb.from('backups').select('data').eq('id', b.id).single(); if (error) throw error;
+        const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(data.data, null, 1)], { type: 'application/json' })), download: `eloriastore-ehtiyat-${b.created_at.slice(0, 10)}.json` });
+        document.body.append(a); a.click(); a.remove();
+      } catch (e) { toast(errText(e)); }
+    } }, 'Fayl kimi telefona yüklə'),
+    h('button', { class: 'btn danger block', onclick: () => { close(); confirmSheet('Bu günə qayıt?', `Bütün məhsullar, satışlar, xərclər və ayarlar ${fmtDT(b.created_at)} vəziyyətinə qaytarılacaq. Ondan sonra edilən dəyişikliklər silinəcək. Amma narahat olma: bərpadan əvvəl indiki vəziyyətin də ehtiyat nüsxəsi avtomatik çıxarılır.`, 'Bərpa et', async () => {
+      try { const { error } = await sb.rpc('restore_backup', { bid: b.id }); if (error) throw error; await loadAll(); toast('Bərpa edildi'); render(); } catch (e) { toast(errText(e)); }
+    }); } }, 'Bu günə qayıt (bərpa et)')
+  ));
+}
 function viewSettings() {
   const f = fees();
   const feeInputs = Object.keys(f).map((k) => [k, h('input', { class: 'input', inputmode: 'decimal', value: String(f[k]).replace('.', ',') })]);
@@ -1280,6 +1355,8 @@ function viewSettings() {
   };
   return h('div', null, topbar('Ayarlar'),
     membersCard(),
+    activityCard(),
+    backupsCard(),
     h('div', { class: 'card section' },
       h('div', { class: 'section-title' }, 'Ödəniş faizləri (%)'),
       feeInputs.map(([k, i]) => h('div', { class: 'row2', style: 'align-items:center;margin-bottom:8px' }, h('span', null, k), i)),

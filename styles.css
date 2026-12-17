@@ -277,3 +277,9 @@ button { cursor: pointer; }
 body.ro .fab-wrap, body.ro .side-sell, body.ro .topbar .btn, body.ro .sheet .btn:not(.keep), body.ro .photo-pick { display: none !important; }
 body.ro .sheet .status-grid, body.ro .sheet input, body.ro .sheet select, body.ro .sheet textarea { pointer-events: none; }
 body.ro .bottom-nav { grid-template-columns: repeat(4, 1fr); }
+
+.act-list { display: flex; flex-direction: column; }
+.act-row { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.act-row:last-child { border-bottom: 0; }
+.act-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+.act-sum { font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
