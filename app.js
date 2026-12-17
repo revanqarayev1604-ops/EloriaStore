@@ -859,7 +859,12 @@ function viewToggle() {
 function viewProducts() {
   const q = S.productSearch.trim().toLowerCase();
   const cats = [...new Set(S.products.map((p) => p.category))].sort();
-  const list = S.products.filter((p) => (S.showArchived ? true : !p.archived) && (S.productCat === 'all' || p.category === S.productCat) && (!q || (p.name + ' ' + p.sku).toLowerCase().includes(q)))
+  const isOut = (p) => stockStatus(p).label === 'Bitib';
+  const visible = S.products.filter((p) => S.showArchived ? true : !p.archived);
+  const outCount = visible.filter(isOut).length;
+  if (S.productCat === 'out' && !outCount) S.productCat = 'all';
+  // Sold-out products live only under "Bitənlər"; a search still finds them everywhere.
+  const list = visible.filter((p) => (S.productCat === 'out' ? isOut(p) : (q || !isOut(p)) && (S.productCat === 'all' || p.category === S.productCat)) && (!q || (p.name + ' ' + p.sku).toLowerCase().includes(q)))
     .sort((a, b) => { const r = (x) => ({ Bitib: 0, Azalır: 1, Normal: 2 }[stockStatus(x).label]); return r(a) - r(b) || a.sku.localeCompare(b.sku); });
   const search = h('input', { class: 'input', type: 'search', placeholder: 'Məhsul və ya SKU axtar', value: S.productSearch });
   search.addEventListener('input', () => { S.productSearch = search.value; const pos = search.selectionStart; render(); const s2 = document.querySelector('.main input[type=search]'); if (s2) { s2.focus(); s2.setSelectionRange(pos, pos); } });
@@ -868,12 +873,13 @@ function viewProducts() {
     h('div', { class: 'search-row' }, h('div', { class: 'search' }, icon('search'), search), viewToggle()),
     h('div', { class: 'chips' },
       h('button', { class: 'chip' + (S.productCat === 'all' ? ' active' : ''), onclick: () => { S.productCat = 'all'; render(); } }, 'Hamısı'),
+      outCount ? h('button', { class: 'chip chip-out' + (S.productCat === 'out' ? ' active' : ''), onclick: () => { S.productCat = 'out'; render(); } }, 'Bitənlər · ' + outCount) : null,
       cats.map((c) => h('button', { class: 'chip' + (S.productCat === c ? ' active' : ''), onclick: () => { S.productCat = c; render(); } }, c)),
       h('button', { class: 'chip' + (S.showArchived ? ' active' : ''), onclick: () => { S.showArchived = !S.showArchived; render(); } }, 'Arxiv')
     ),
     h('div', { class: 'section', style: 'margin-top:12px' },
       list.length ? (S.productView === 'list' ? h('div', { class: 'grid-products' }, list.map(productItem)) : h('div', { class: 'pcards cols-' + S.productView }, list.map(productCard)))
-        : h('div', { class: 'card empty' }, h('b', null, 'Məhsul yoxdur'), 'Yuxarıdakı “Məhsul” düyməsi ilə əlavə et.'))
+        : h('div', { class: 'card empty' }, h('b', null, 'Məhsul yoxdur'), outCount && S.productCat !== 'out' ? 'Bu bölmədəki məhsulların hamısı bitib: “Bitənlər”ə bax.' : 'Yuxarıdakı “Məhsul” düyməsi ilə əlavə et.'))
   );
 }
 function openProductDetail(p) {
