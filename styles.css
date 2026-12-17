@@ -288,3 +288,9 @@ body.ro .bottom-nav { grid-template-columns: repeat(4, 1fr); }
 .order-box .kv { padding: 3px 0; font-size: 14px; }
 .order-line { width: 100%; background: none; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; display: flex; justify-content: space-between; gap: 8px; }
 .order-line.current { font-weight: 700; color: var(--primary); }
+
+/* income vs expense */
+.ie-grid { display: grid; grid-template-columns: 1fr; gap: 18px; }
+@media (min-width: 760px) { .ie-grid { grid-template-columns: 1fr 1fr; gap: 28px; } }
+.ie-head { font-weight: 700; font-size: 15px; }
+.breakdown .line.big { font-size: 16px; }
