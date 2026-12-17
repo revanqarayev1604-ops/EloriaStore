@@ -270,3 +270,10 @@ button { cursor: pointer; }
 .exp-desc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .breakdown .line.sub { font-size: 12.5px; color: var(--muted); padding: 1px 0 1px 8px; }
 .logo-mark { object-fit: cover; display: block; }
+
+/* partner (member) accounts */
+.role-badge { display: flex; align-items: center; gap: 8px; background: var(--primary-soft); color: var(--primary); font-weight: 600; font-size: 13px; padding: 8px 12px; border-radius: 12px; margin-bottom: 12px; }
+.role-badge .ico svg { width: 16px; height: 16px; }
+body.ro .fab-wrap, body.ro .side-sell, body.ro .topbar .btn, body.ro .sheet .btn:not(.keep), body.ro .photo-pick { display: none !important; }
+body.ro .sheet .status-grid, body.ro .sheet input, body.ro .sheet select, body.ro .sheet textarea { pointer-events: none; }
+body.ro .bottom-nav { grid-template-columns: repeat(4, 1fr); }

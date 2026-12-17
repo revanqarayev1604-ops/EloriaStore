@@ -79,6 +79,7 @@ function errText(e) {
 }
 
 const ICONS = {
+  eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
   vlist: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.2" fill="currentColor"/><circle cx="4.5" cy="12" r="1.2" fill="currentColor"/><circle cx="4.5" cy="18" r="1.2" fill="currentColor"/></svg>',
   vgrid4: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>',
   vgrid6: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="2" y="4" width="6" height="7" rx="1.5"/><rect x="9" y="4" width="6" height="7" rx="1.5"/><rect x="16" y="4" width="6" height="7" rx="1.5"/><rect x="2" y="13" width="6" height="7" rx="1.5"/><rect x="9" y="13" width="6" height="7" rx="1.5"/><rect x="16" y="13" width="6" height="7" rx="1.5"/></svg>',
@@ -172,7 +173,7 @@ async function compressImage(file, max = 900) {
   return await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.82));
 }
 async function uploadProductImage(productId, blob) {
-  const path = `${S.user.id}/${productId}-${Date.now()}.jpg`;
+  const path = `${S.storeId}/${productId}-${Date.now()}.jpg`;
   const { error } = await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg', upsert: false, cacheControl: '31536000' });
   if (error) throw error;
   return path;
@@ -273,7 +274,11 @@ async function loadAll() {
 }
 function normProduct(p) { return { ...p, purchase_price: Number(p.purchase_price), sale_price: Number(p.sale_price), commission_pct: Number(p.commission_pct) }; }
 function normSale(s) { return { ...s, unit_price: Number(s.unit_price), actual_deduction: s.actual_deduction == null ? null : Number(s.actual_deduction) }; }
+const isOwner = () => S.role === 'owner';
+const canEdit = () => S.role === 'owner' || S.role === 'editor';
+const ROLE_LABEL = { viewer: 'Yalnız baxış', editor: 'Redaktə edə bilər' };
 async function run(fn, okMsg) {
+  if (!canEdit()) { toast('Sənin yalnız baxış icazən var'); throw new Error('readonly'); }
   try { const r = await fn(); if (okMsg) toast(okMsg); return r; }
   catch (e) { toast(errText(e)); throw e; }
 }
@@ -316,7 +321,7 @@ function renderAuth(mode = 'login', msg) {
     h('p', { class: 'muted' }, h('b', { style: 'color:var(--text)' }, 'EloriaStore'), ' — Birmarket satışların, məhsulların və mənfəətin bir yerdə.'),
     form,
     h('div', { class: 'auth-switch' },
-      mode === 'login' ? [h('button', { class: 'link', type: 'button', onclick: () => renderAuth('signup') }, 'Hesab yarat'), ' · ', h('button', { class: 'link', type: 'button', onclick: () => renderAuth('reset') }, 'Parolu unutdum')]
+      mode === 'login' ? [h('button', { class: 'link', type: 'button', onclick: () => renderAuth('reset') }, 'Parolu unutdum')]
         : h('button', { class: 'link', type: 'button', onclick: () => renderAuth('login') }, 'Artıq hesabım var')
     )
   )));
@@ -350,11 +355,13 @@ function go(view) { S.view = view; location.hash = view; render(); window.scroll
 function render() {
   if (!S.user) return;
   const views = { panel: viewPanel, orders: viewOrders, products: viewProducts, expenses: viewExpenses, calc: viewCalc, settings: viewSettings, more: viewMore };
+  if (S.view === 'settings' && !isOwner()) S.view = 'more';
   const content = (views[S.view] || viewPanel)();
+  const roleBadge = isOwner() ? null : h('div', { class: 'role-badge' }, icon('eye'), ROLE_LABEL[S.role] + ' · şərik hesabı');
   const side = h('aside', { class: 'sidebar' },
     h('div', { class: 'brand' }, logoMark(), 'EloriaStore'),
     h('button', { class: 'side-btn side-sell', onclick: () => openSaleSheet() }, icon('plus'), 'Satış et'),
-    NAV.map((n) => h('button', { class: 'side-btn' + (S.view === n.id ? ' active' : ''), onclick: () => go(n.id) }, icon(n.icon), n.label)),
+    NAV.filter((n) => n.id !== 'settings' || isOwner()).map((n) => h('button', { class: 'side-btn' + (S.view === n.id ? ' active' : ''), onclick: () => go(n.id) }, icon(n.icon), n.label)),
     h('div', { class: 'side-foot' }, S.user.email)
   );
   const moreActive = ['expenses', 'calc', 'settings', 'more'].includes(S.view);
@@ -365,7 +372,7 @@ function render() {
     h('button', { class: 'nav-btn' + (S.view === 'products' ? ' active' : ''), onclick: () => go('products') }, icon('box'), 'Məhsullar'),
     h('button', { class: 'nav-btn' + (moreActive ? ' active' : ''), onclick: () => go('more') }, icon('more'), 'Daha çox')
   );
-  $app.replaceChildren(h('div', { class: 'shell' }, side, h('main', { class: 'main' }, content), bottom));
+  $app.replaceChildren(h('div', { class: 'shell' }, side, h('main', { class: 'main' }, roleBadge, content), bottom));
 }
 function topbar(title, action) { return h('div', { class: 'topbar' }, h('h1', null, title), action || null); }
 
@@ -1180,11 +1187,79 @@ function viewCalc() {
 
 /* ---------- More / Settings ---------- */
 function viewMore() {
-  const items = [['expenses', 'Xərclər', 'wallet', 'Reklam, qablaşdırma və s.'], ['calc', 'Qiymət kalkulyatoru', 'calc', 'Hansı qiymətə satım?'], ['settings', 'Ayarlar', 'gear', 'Tariflər, kateqoriyalar, ixrac']];
+  const items = [['expenses', 'Xərclər', 'wallet', 'Reklam, qablaşdırma və s.'], ['calc', 'Qiymət kalkulyatoru', 'calc', 'Hansı qiymətə satım?'], ...(isOwner() ? [['settings', 'Ayarlar', 'gear', 'İstifadəçilər, tariflər, kateqoriyalar, ixrac']] : [])];
   return h('div', null, topbar('Daha çox'),
     h('div', { class: 'list' }, items.map(([id, l, ic, sub]) => h('button', { class: 'item', onclick: () => go(id) },
       h('div', { class: 'avatar' }, icon(ic)), h('div', { class: 'item-main' }, h('div', { class: 'item-title' }, l), h('div', { class: 'item-sub' }, sub)), icon('chev')))),
-    h('div', { class: 'small muted', style: 'text-align:center;margin-top:24px' }, S.user.email));
+    isOwner() ? h('div', { class: 'small muted', style: 'text-align:center;margin-top:24px' }, S.user.email)
+      : h('div', { class: 'card section' },
+        h('div', { class: 'kv' }, h('span', { class: 'muted' }, 'Hesab'), h('span', null, S.user.email)),
+        h('div', { class: 'kv' }, h('span', { class: 'muted' }, 'İcazə'), h('span', null, ROLE_LABEL[S.role])),
+        h('button', { class: 'btn danger block keep', style: 'margin-top:12px', onclick: async () => { await sb.auth.signOut(); } }, 'Çıxış')));
+}
+async function adminCall(body) {
+  const { data, error } = await sb.functions.invoke('admin-users', { body });
+  if (error) {
+    let msg = error.message;
+    try { const j = await error.context.json(); if (j && j.error) msg = j.error; } catch {}
+    throw new Error(msg);
+  }
+  if (data && data.error) throw new Error(data.error);
+  return data;
+}
+async function loadMembers() {
+  const { data, error } = await sb.from('members').select('*').eq('store_id', S.user.id).order('created_at');
+  if (error) throw error;
+  S.members = data; return data;
+}
+function membersCard() {
+  const box = h('div', null, h('div', { class: 'small muted' }, 'Yüklənir…'));
+  const draw = () => {
+    const list = S.members || [];
+    box.replaceChildren(
+      list.length ? h('div', { class: 'list', style: 'margin-bottom:12px' }, list.map((m) => h('button', { class: 'item', onclick: () => openMemberSheet(m) },
+        h('div', { class: 'avatar' }, initials(m.email)),
+        h('div', { class: 'item-main' }, h('div', { class: 'item-title' }, m.email), h('div', { class: 'item-sub' }, ROLE_LABEL[m.role])),
+        h('span', { class: 'pill ' + (m.role === 'editor' ? 'ok' : 'info') }, m.role === 'editor' ? 'Redaktə' : 'Baxış'))))
+        : h('div', { class: 'small muted', style: 'margin-bottom:12px' }, 'Hələ heç kimə hesab açmamısan.'),
+      h('button', { class: 'btn primary block', onclick: () => openMemberSheet() }, icon('plus'), 'Şərikə hesab aç'));
+  };
+  (S.members ? Promise.resolve() : loadMembers()).then(draw).catch((e) => box.replaceChildren(h('div', { class: 'note warn' }, errText(e))));
+  if (S.members) draw();
+  return h('div', { class: 'card section' },
+    h('div', { class: 'section-title' }, 'İstifadəçilər'),
+    h('div', { class: 'small muted', style: 'margin-bottom:12px' }, 'Şərikin sənin mağazanı görür. “Baxış” icazəsində heç nəyi dəyişə bilməz; “Redaktə” versən, satış, məhsul və xərc əlavə edib dəyişə bilər. Ayarlar yalnız sənə görünür. Başqa heç kim özü hesab aça bilməz.'),
+    box);
+}
+function openMemberSheet(m) {
+  const email = h('input', { class: 'input', type: 'email', autocomplete: 'off', placeholder: 'dostun@gmail.com', value: m ? m.email : '' });
+  if (m) email.disabled = true;
+  const pass = h('input', { class: 'input', type: 'text', autocomplete: 'new-password', placeholder: m ? 'Yeni parol (dəyişmək istəsən)' : 'Ən azı 6 simvol' });
+  let role = m ? m.role : 'viewer';
+  const roleRow = h('div', { class: 'status-grid' });
+  const drawRole = () => roleRow.replaceChildren(...[['viewer', 'Yalnız baxış'], ['editor', 'Redaktə edə bilər']].map(([id, l]) =>
+    h('button', { class: 'chip' + (role === id ? ' active' : ''), type: 'button', onclick: () => { role = id; drawRole(); } }, l)));
+  drawRole();
+  let close;
+  const busy = async (btn, fn, ok) => { btn.disabled = true; try { await fn(); toast(ok); close(); await loadMembers(); render(); } catch (e) { toast(errText(e)); btn.disabled = false; } };
+  close = openSheet(m ? 'Şərik hesabı' : 'Şərikə hesab aç', h('div', null,
+    field('Email (gmail)', email),
+    field(m ? 'Parolu dəyiş' : 'Parol', pass, m ? 'Boş saxlasan parol dəyişmir' : 'Bu parolu dostuna özün de'),
+    field('İcazə', roleRow),
+    h('button', { class: 'btn primary block', style: 'margin-bottom:10px', onclick: (e) => busy(e.currentTarget, async () => {
+      if (!m) {
+        if (!email.value.trim()) throw new Error('Emaili yaz');
+        if (pass.value.length < 6) throw new Error('Parol ən azı 6 simvol olmalıdır');
+        await adminCall({ action: 'create', email: email.value.trim(), password: pass.value, role });
+      } else {
+        if (role !== m.role) await adminCall({ action: 'role', user_id: m.user_id, role });
+        if (pass.value) { if (pass.value.length < 6) throw new Error('Parol ən azı 6 simvol olmalıdır'); await adminCall({ action: 'password', user_id: m.user_id, password: pass.value }); }
+      }
+    }, m ? 'Yadda saxlandı' : 'Hesab açıldı') }, m ? 'Yadda saxla' : 'Hesab aç'),
+    m ? h('button', { class: 'btn danger block', onclick: () => { close(); confirmSheet('Girişi bağla?', `${m.email} artıq daxil ola bilməyəcək. Sənin məlumatlarına heç nə olmur.`, 'Bağla', async () => {
+      try { await adminCall({ action: 'remove', user_id: m.user_id }); toast('Giriş bağlandı'); await loadMembers(); render(); } catch (e) { toast(errText(e)); }
+    }); } }, 'Girişi bağla') : null
+  ));
 }
 function viewSettings() {
   const f = fees();
@@ -1204,7 +1279,8 @@ function viewSettings() {
     } finally { e.target.disabled = false; }
   };
   return h('div', null, topbar('Ayarlar'),
-    h('div', { class: 'card' },
+    membersCard(),
+    h('div', { class: 'card section' },
       h('div', { class: 'section-title' }, 'Ödəniş faizləri (%)'),
       feeInputs.map(([k, i]) => h('div', { class: 'row2', style: 'align-items:center;margin-bottom:8px' }, h('span', null, k), i)),
       h('div', { class: 'section-title', style: 'margin-top:16px' }, 'Çatdırılma haqqı (AZN)'),
@@ -1259,8 +1335,12 @@ async function boot() {
   S.session = data.session; S.user = data.session?.user || null;
   if (!S.user) { renderAuth(); return; }
   try {
-    const { error } = await sb.rpc('init_my_account'); if (error) throw error;
+    const { data: mem, error: mErr } = await sb.from('members').select('*').eq('user_id', S.user.id).maybeSingle();
+    if (mErr) throw mErr;
+    S.role = mem ? mem.role : 'owner'; S.storeId = mem ? mem.store_id : S.user.id;
+    if (!mem) { const { error } = await sb.rpc('init_my_account'); if (error) throw error; }
     await loadAll();
+    document.body.classList.toggle('ro', !canEdit());
   } catch (e) {
     $app.replaceChildren(h('div', { class: 'auth' }, h('div', { class: 'auth-card' }, h('h1', null, 'Yüklənmədi'), h('p', { class: 'muted' }, errText(e)), h('button', { class: 'btn primary block', onclick: boot }, 'Yenidən cəhd et'))));
     return;
@@ -1274,7 +1354,7 @@ sb.auth.onAuthStateChange((event, session) => {
   if (event === 'PASSWORD_RECOVERY') { recovering = true; renderNewPassword(); return; }
   if (recovering) return;
   if (event === 'SIGNED_IN' && !S.user) boot();
-  if (event === 'SIGNED_OUT') { S.user = null; S.products = []; S.sales = []; S.expenses = []; $sheet.replaceChildren(); renderAuth(); }
+  if (event === 'SIGNED_OUT') { S.user = null; S.role = null; S.storeId = null; S.members = null; document.body.classList.remove('ro'); S.products = []; S.sales = []; S.expenses = []; $sheet.replaceChildren(); renderAuth(); }
   if (session) S.session = session;
 });
 window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (v && v !== S.view && S.user) { S.view = v; render(); } });
