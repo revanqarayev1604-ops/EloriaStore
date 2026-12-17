@@ -215,8 +215,16 @@ function unitEconomics(p, method = 'Bank kartı') {
 }
 const BUCKET = 'product-images';
 function imageUrl(path) { return path ? sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl : null; }
+// lists show the small copy (~25 KB); the full photo is only for the product page
+const thumbUrl = (p) => p ? imageUrl(p.thumb_path || p.image_path) : null;
+// product page: show the small copy at once, swap in the sharp one when it has arrived
+function heroImg(p) {
+  const img = h('img', { class: 'product-hero', src: thumbUrl(p), alt: p.name });
+  if (p.thumb_path) { const full = new Image(); full.onload = () => { img.src = full.src; }; full.src = imageUrl(p.image_path); }
+  return img;
+}
 function productAvatar(p, big) {
-  const url = imageUrl(p && p.image_path);
+  const url = big ? imageUrl(p && p.image_path) : thumbUrl(p);
   const box = h('div', { class: 'avatar' + (big ? ' big' : '') + (url ? ' has-img' : '') }, initials(p && p.name));
   if (url) {
     const img = h('img', { src: url, alt: '', loading: 'lazy', decoding: 'async' });
@@ -226,7 +234,7 @@ function productAvatar(p, big) {
   return box;
 }
 // Shrink a photo to max 900px JPEG before upload, so it loads fast and stays under the 2 MB limit.
-async function compressImage(file, max = 900) {
+async function compressImage(file, max = 900, q = 0.82) {
   const bmp = await createImageBitmap(file).catch(() => null);
   let w, hgt, src = bmp;
   if (!bmp) {
@@ -236,15 +244,35 @@ async function compressImage(file, max = 900) {
   const k = Math.min(1, max / Math.max(w, hgt));
   const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(hgt * k);
   c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
-  return await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.82));
+  return await new Promise((res) => c.toBlob(res, 'image/jpeg', q));
 }
-async function uploadProductImage(productId, blob) {
-  const path = `${S.storeId}/${productId}-${Date.now()}.jpg`;
+async function uploadProductImage(productId, blob, suffix = '') {
+  const path = `${S.storeId}/${productId}-${Date.now()}${suffix}.jpg`;
   const { error } = await sb.storage.from(BUCKET).upload(path, blob, { contentType: 'image/jpeg', upsert: false, cacheControl: '31536000' });
   if (error) throw error;
   return path;
 }
-async function removeProductImage(path) { if (path) await sb.storage.from(BUCKET).remove([path]); }
+const makeThumb = (blob) => compressImage(blob, 400, 0.78);
+async function removeProductImage(...paths) { paths = paths.filter(Boolean); if (paths.length) await sb.storage.from(BUCKET).remove(paths); }
+// Photos added before thumbnails existed: make the small copy once, in the background.
+let thumbsRunning = false;
+async function backfillThumbs() {
+  if (thumbsRunning || !canEdit()) return; thumbsRunning = true;
+  let done = 0;
+  try {
+    for (const p of S.products.filter((x) => x.image_path && !x.thumb_path)) {
+      try {
+        const r = await fetch(imageUrl(p.image_path)); if (!r.ok) continue;
+        const t = await makeThumb(await r.blob()); if (!t) continue;
+        const path = await uploadProductImage(p.id, t, '-t');
+        const { error } = await sb.from('products').update({ thumb_path: path }).eq('id', p.id);
+        if (error) { removeProductImage(path).catch(() => {}); continue; }
+        p.thumb_path = path; done++;
+      } catch { /* try again next time the app opens */ }
+    }
+  } finally { thumbsRunning = false; }
+  if (done && !$sheet.childElementCount) render();
+}
 /* payout countdown: Birmarket transfers within N business days (Mon–Fri) after delivery */
 const payoutDays = () => Number(S.settings?.payout_business_days ?? 5);
 function addBusinessDays(iso, n) { const d = parseISO(iso); let left = n; while (left > 0) { d.setDate(d.getDate() + 1); const w = d.getDay(); if (w !== 0 && w !== 6) left--; } return localISO(d); }
@@ -1323,7 +1351,7 @@ function productItem(p) {
       h('span', { class: 'pill pm-pill ' + marginTone(ue.margin), style: 'margin-top:4px' }, pct(ue.margin))));
 }
 function cardPhoto(p) {
-  const url = imageUrl(p && p.image_path), ini = initials(p && p.name);
+  const url = thumbUrl(p), ini = initials(p && p.name);
   const ph = h('div', { class: 'pcard-photo' + (url ? '' : ' noimg') }, url ? null : ini);
   if (url) { const img = h('img', { src: url, alt: '', loading: 'lazy', decoding: 'async' }); img.addEventListener('error', () => { img.remove(); ph.classList.add('noimg'); ph.textContent = ini; }); ph.append(img); }
   return ph;
@@ -1405,7 +1433,7 @@ function openProductDetail(p) {
   const kv = (k, v, o = {}) => h('div', { class: 'kv' }, h('span', { class: 'muted' }, k), h('span', { class: 'num', style: 'text-align:right' + (o.color ? ';color:' + o.color : '') + (o.bold ? ';font-weight:700' : '') }, v));
   let close;
   close = openSheet(p.name, h('div', null,
-    p.image_path ? h('img', { class: 'product-hero', src: imageUrl(p.image_path), alt: p.name }) : null,
+    p.image_path ? heroImg(p) : null,
     h('div', { class: 'pd-head' },
       h('div', null, h('div', { class: 'small muted' }, p.sku + ' · ' + p.category), h('div', { class: 'pd-price num' }, money(p.sale_price))),
       h('div', { style: 'display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end' }, stockPill(p), p.archived ? h('span', { class: 'pill info' }, 'Arxivdə') : null)),
@@ -1570,11 +1598,12 @@ function openProductForm(p) {
           }
           else { const { data, error } = await sb.from('products').update(row).eq('id', p.id).select().single(); if (error) throw error; Object.assign(p, normProduct(data)); target = p; }
           if (newBlob || removeImg) {
-            const old = target.image_path;
+            const old = target.image_path, oldT = target.thumb_path;
             const path = newBlob ? await uploadProductImage(target.id, newBlob) : null;
-            const { error } = await sb.from('products').update({ image_path: path }).eq('id', target.id); if (error) throw error;
-            target.image_path = path;
-            if (old && old !== path) removeProductImage(old).catch(() => {});
+            const thumb = newBlob ? await uploadProductImage(target.id, await makeThumb(newBlob), '-t') : null;
+            const { error } = await sb.from('products').update({ image_path: path, thumb_path: thumb }).eq('id', target.id); if (error) throw error;
+            target.image_path = path; target.thumb_path = thumb;
+            if (old && old !== path) removeProductImage(old, oldT).catch(() => {});
           }
         }, isNew ? 'Məhsul əlavə edildi' : 'Yadda saxlandı');
         close(); render();
@@ -2027,6 +2056,7 @@ async function bootInner() {
   const hv = location.hash.slice(1);
   if (['panel', 'orders', 'products', 'expenses', 'calc', 'settings', 'more'].includes(hv)) S.view = hv;
   render();
+  setTimeout(backfillThumbs, 1500);
 }
 let recovering = false;
 sb.auth.onAuthStateChange((event, session) => {
