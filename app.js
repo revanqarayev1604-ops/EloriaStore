@@ -1641,7 +1641,7 @@ function viewCalc() {
   const method = select(Object.keys(fees()), S.calcMethod || 'Bank kartı');
   const margin = h('input', { class: 'input', inputmode: 'decimal', value: S.calcMargin || '30' });
   const priceIn = h('input', { class: 'input', inputmode: 'decimal', placeholder: '0,00', value: S.calcPrice || '' });
-  const out = h('div');
+  const out = h('div', { class: 'calc-cards' });
   const tone = (m) => marginTone(m);
   // one price, fully broken down: what Birmarket keeps, what arrives, what is left
   const resultCard = (title, P, b, c, f, extra) => {
