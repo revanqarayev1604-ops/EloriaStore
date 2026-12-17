@@ -108,6 +108,16 @@ function estDeduction(revenue, commissionPct, method, pkg) {
   const f = fees()[method] ?? 1.5;
   return round2(revenue * (Number(commissionPct) || 0) / 100 + revenue * f / 100 + deliveryFee(revenue, pkg));
 }
+// The three parts of Birmarket's deduction, for showing them line by line.
+function dedLines(revenue, commissionPct, method, pkg) {
+  const cp = Number(commissionPct) || 0, f = fees()[method] ?? 1.5;
+  const t = (x) => String(round2(x)).replace('.', ',');
+  return [
+    ['Komissiya ' + t(cp) + '%', round2(revenue * cp / 100)],
+    ['Ödəniş haqqı ' + t(f) + '% (' + method + ')', round2(revenue * f / 100)],
+    ['Logistika (' + pkg + ')', deliveryFee(revenue, pkg)],
+  ].map(([l, v]) => h('div', { class: 'line sub' }, h('span', null, '· ' + l), h('span', null, '−' + money(v))));
+}
 const productById = (id) => S.products.find((p) => p.id === id);
 function saleCalc(s) {
   const p = productById(s.product_id) || {};
@@ -785,7 +795,8 @@ function openSaleSheet(existing) {
       const c = saleCalc({ product_id: p.id, qty, unit_price: price, payment_method: st.method, actual_deduction: existing?.actual_deduction ?? null });
       preview.replaceChildren(h('div', { class: 'breakdown num' },
         h('div', { class: 'line' }, h('span', null, 'Satış'), h('span', null, money(c.revenue))),
-        h('div', { class: 'line' }, h('span', null, 'Birmarket tutulması (təxmini)'), h('span', null, '−' + money(c.ded))),
+        h('div', { class: 'line' }, h('span', null, existing?.actual_deduction != null ? 'Birmarket tutulması (faktiki)' : 'Birmarket tutulması (təxmini)'), h('span', null, '−' + money(c.ded))),
+        existing?.actual_deduction != null ? null : dedLines(c.revenue, p.commission_pct, st.method, p.package_type || 'Paket'),
         h('div', { class: 'line' }, h('span', null, 'Hesaba köçəcək'), h('span', null, money(c.payout))),
         h('div', { class: 'line' }, h('span', null, 'Alış dəyəri'), h('span', null, '−' + money(c.cost))),
         h('div', { class: 'line total' }, h('span', null, 'Xalis qazanc'), h('span', { style: 'color:' + (c.profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, money(c.profit)))));
@@ -984,7 +995,8 @@ function openProductForm(p) {
     const low = ue.margin != null && ue.margin * 100 < (S.settings?.low_margin ?? 15);
     preview.replaceChildren(tmp.sale_price ? h('div', null,
       h('div', { class: 'breakdown num' },
-        h('div', { class: 'line' }, h('span', null, 'Birmarket tutulması (bank kartı)'), h('span', null, '−' + money(ue.ded))),
+        h('div', { class: 'line' }, h('span', null, 'Birmarket tutulması'), h('span', null, '−' + money(ue.ded))),
+        dedLines(tmp.sale_price, tmp.commission_pct, 'Bank kartı', tmp.package_type),
         h('div', { class: 'line total' }, h('span', null, 'Xalis qazanc, 1 ədəd · marja ' + pct(ue.margin)), h('span', { style: 'color:' + (ue.profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, money(ue.profit)))),
       low ? h('div', { class: 'note warn' }, 'Marja ' + (S.settings?.low_margin ?? 15) + '%-dən aşağıdır. Qiyməti yoxla.') : null) : '');
   };
@@ -1087,18 +1099,27 @@ function viewExpenses() {
   );
 }
 function openExpenseForm(e) {
-  const type = select(EXPENSE_TYPES, e?.type || 'Reklam');
+  const types = [...new Set([...EXPENSE_TYPES, ...S.expenses.map((x) => x.type).filter(Boolean)])];
+  const type = select([...types.map((t) => [t, t]), ['__new', '+ Yeni növ…']], e?.type || 'Reklam');
+  const newType = h('input', { class: 'input', placeholder: 'Yeni növün adı', maxlength: '40', style: 'display:none;margin-top:8px' });
+  type.addEventListener('change', () => { const on = type.value === '__new'; newType.style.display = on ? '' : 'none'; if (on) newType.focus(); });
   const amount = h('input', { class: 'input', inputmode: 'decimal', value: e ? String(e.amount).replace('.', ',') : '', placeholder: '0,00' });
   const date = h('input', { class: 'input', type: 'date', value: e?.date || localISO() });
   const desc = h('input', { class: 'input', value: e?.description || '', placeholder: 'Məs. TikTok reklamı' });
   let close;
   close = openSheet(e ? 'Xərci redaktə et' : 'Yeni xərc', h('div', null,
-    h('div', { class: 'row2' }, field('Növ', type), field('Məbləğ (AZN)', amount)),
+    h('div', { class: 'row2' }, field('Növ', h('div', null, type, newType)), field('Məbləğ (AZN)', amount)),
     h('div', { class: 'row2' }, field('Tarix', date), field('Təsvir', desc)),
     h('button', { class: 'btn primary block', style: 'margin-bottom:10px', onclick: async (ev) => {
       const a = num(amount.value); if (!(a > 0)) return toast('Məbləği yaz');
+      let tv = type.value;
+      if (tv === '__new') {
+        tv = newType.value.trim().replace(/\s+/g, ' ');
+        if (!tv) { newType.focus(); return toast('Yeni növün adını yaz'); }
+        tv = types.find((t) => t.toLocaleLowerCase('az') === tv.toLocaleLowerCase('az')) || tv;
+      }
       ev.target.disabled = true;
-      const row = { type: type.value, amount: round2(a), date: date.value || localISO(), description: desc.value.trim() || null };
+      const row = { type: tv, amount: round2(a), date: date.value || localISO(), description: desc.value.trim() || null };
       try {
         await run(async () => {
           if (e) { const { error } = await sb.from('expenses').update(row).eq('id', e.id); if (error) throw error; Object.assign(e, row); }
