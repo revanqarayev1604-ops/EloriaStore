@@ -1567,9 +1567,9 @@ function viewCalc() {
 function viewMore() {
   const items = [['expenses', 'Xərclər', 'wallet', 'Reklam, qablaşdırma və s.'], ['calc', 'Qiymət kalkulyatoru', 'calc', 'Hansı qiymətə satım?'], ...(isOwner() ? [['settings', 'Ayarlar', 'gear', 'İstifadəçilər, tariflər, kateqoriyalar, ixrac']] : [])];
   return h('div', null, topbar('Daha çox'),
-    themeCard(),
-    h('div', { class: 'list' }, items.map(([id, l, ic, sub]) => h('button', { class: 'item', onclick: () => go(id) },
+    h('div', { class: 'list more-list' }, items.map(([id, l, ic, sub]) => h('button', { class: 'item', onclick: () => go(id) },
       h('div', { class: 'avatar' }, icon(ic)), h('div', { class: 'item-main' }, h('div', { class: 'item-title' }, l), h('div', { class: 'item-sub' }, sub)), icon('chev')))),
+    h('div', { class: 'section' }, themeCard()),
     isOwner() ? h('div', { class: 'small muted', style: 'text-align:center;margin-top:24px' }, S.user.email)
       : h('div', { class: 'card section' },
         h('div', { class: 'kv' }, h('span', { class: 'muted' }, 'Hesab'), h('span', null, S.user.email)),
