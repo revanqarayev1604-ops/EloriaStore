@@ -223,3 +223,12 @@ button { cursor: pointer; }
 .photo-plus { display: flex; flex-direction: column; align-items: center; font-size: 28px; line-height: 1; color: var(--primary); font-weight: 600; }
 .photo-plus small { font-size: 12px; margin-top: 4px; color: var(--muted); font-weight: 500; }
 .photo-actions { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+
+/* Birmarket category picker */
+.cpick { position: relative; }
+.cpick-list { margin-top: 6px; max-height: 280px; overflow: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.cpick-item { display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); background: none; padding: 10px 12px; }
+.cpick-item:last-child { border-bottom: 0; }
+.cpick-item:hover, .cpick-item:focus-visible { background: var(--primary-soft); }
+.cpick-chosen { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px; background: var(--primary-soft); }
+.cpick-chosen > div { flex: 1; }

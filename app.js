@@ -194,6 +194,52 @@ function nextSku() {
   return 'PRD-' + String(max + 1).padStart(3, '0');
 }
 
+/* ---------- Birmarket commission list (from the old sheet's Komissiyalar tab) ---------- */
+let COMM = null, commLoading = null;
+const normTxt = (t) => (t || '').toLocaleLowerCase('az').replace(/[ı]/g, 'i').replace(/ə/g, 'e').replace(/ö/g, 'o').replace(/ü/g, 'u').replace(/ş/g, 's').replace(/ç/g, 'c').replace(/ğ/g, 'g');
+function loadCommissions() {
+  if (COMM) return Promise.resolve(COMM);
+  if (!commLoading) commLoading = fetch('data/commissions.json?v=1').then((r) => { if (!r.ok) throw new Error('Komissiya siyahısı yüklənmədi'); return r.json(); })
+    .then((d) => (COMM = d.rows.map(([g, sub, pct]) => ({ grp: d.groups[g], sub, pct, label: d.groups[g] + ' › ' + sub, key: normTxt(sub + ' ' + d.groups[g]) }))))
+    .catch((e) => { commLoading = null; throw e; });
+  return commLoading;
+}
+function findCommission(label) { return COMM && label ? COMM.find((c) => c.label === label) || null : null; }
+// Search box: type a product type, pick a Birmarket sub-category, its commission is filled in.
+function commissionPicker(current, onPick) {
+  const wrap = h('div', { class: 'cpick' });
+  const input = h('input', { class: 'input', type: 'search', placeholder: 'Məs. qulaqlıq, ətir, led lent…', autocomplete: 'off' });
+  const chosen = h('div');
+  const results = h('div', { class: 'cpick-list hidden' });
+  let sel = current || null;
+  const drawChosen = () => {
+    const c = findCommission(sel);
+    chosen.replaceChildren(sel ? h('div', { class: 'cpick-chosen' },
+      h('div', { style: 'min-width:0' }, h('div', { class: 'item-title' }, sel.split(' › ')[1] || sel), h('div', { class: 'small muted' }, sel.split(' › ')[0])),
+      c ? h('span', { class: 'pill info num' }, String(c.pct).replace('.', ',') + '%') : null,
+      h('button', { type: 'button', class: 'btn sm ghost', onclick: () => { sel = null; onPick(null); drawChosen(); input.focus(); } }, 'Dəyiş')) : '');
+    input.classList.toggle('hidden', !!sel);
+  };
+  const search = async () => {
+    const q = normTxt(input.value.trim());
+    if (q.length < 2) { results.classList.add('hidden'); return; }
+    let list;
+    try { list = await loadCommissions(); } catch (e) { results.replaceChildren(h('div', { class: 'small muted', style: 'padding:10px' }, errText(e))); results.classList.remove('hidden'); return; }
+    const words = q.split(/\s+/);
+    const hits = list.filter((c) => words.every((w) => c.key.includes(w)))
+      .sort((a, b) => (normTxt(a.sub).startsWith(q) ? 0 : 1) - (normTxt(b.sub).startsWith(q) ? 0 : 1) || a.sub.length - b.sub.length).slice(0, 30);
+    results.replaceChildren(...(hits.length ? hits.map((c) => h('button', { type: 'button', class: 'cpick-item', onclick: () => { sel = c.label; input.value = ''; results.classList.add('hidden'); drawChosen(); onPick(c); } },
+      h('div', { style: 'min-width:0;flex:1' }, h('div', { style: 'font-weight:600' }, c.sub), h('div', { class: 'small muted' }, c.grp)),
+      h('span', { class: 'pill info num' }, String(c.pct).replace('.', ',') + '%'))) : [h('div', { class: 'small muted', style: 'padding:10px' }, 'Tapılmadı. Başqa söz yoxla və ya faizi əl ilə yaz.')]));
+    results.classList.remove('hidden');
+  };
+  input.addEventListener('input', search);
+  loadCommissions().then(drawChosen).catch(() => {});
+  drawChosen();
+  wrap.append(chosen, input, results);
+  return wrap;
+}
+
 /* ---------- data ---------- */
 async function loadAll() {
   const [st, cats, prods, sales, exps] = await Promise.all([
@@ -870,6 +916,8 @@ function openProductForm(p) {
   const buy = h('input', { class: 'input', inputmode: 'decimal', value: String(d.purchase_price ?? '').replace('.', ','), placeholder: '0,00' });
   const sell = h('input', { class: 'input', inputmode: 'decimal', value: String(d.sale_price ?? '').replace('.', ','), placeholder: '0,00' });
   const comm = h('input', { class: 'input', inputmode: 'decimal', value: String(d.commission_pct ?? '').replace('.', ','), placeholder: 'Məs. 15' });
+  let bmCat = d.bm_category || null;
+  const picker = commissionPicker(bmCat, (c) => { bmCat = c ? c.label : null; if (c) { comm.value = String(c.pct).replace('.', ','); upd(); } });
   const pkg = select(PACKAGES, d.package_type);
   const qty = h('input', { class: 'input', type: 'number', inputmode: 'numeric', min: '0', value: d.purchased_qty });
   const minS = h('input', { class: 'input', type: 'number', inputmode: 'numeric', min: '0', value: d.min_stock ?? '', placeholder: 'Boş qala bilər' });
@@ -916,11 +964,12 @@ function openProductForm(p) {
     field('Məhsulun adı', name),
     h('div', { class: 'row2' }, field('SKU', sku), field('Kateqoriya', cat)),
     h('div', { class: 'row2' }, field('Alış qiyməti (AZN)', buy), field('Satış qiyməti (AZN)', sell)),
-    h('div', { class: 'row2' }, field('Komissiya %', comm, 'Birmarket tarif cədvəlindən'), field('Bağlama tipi', pkg, 'Paket: 1 kq-a qədər')),
+    field('Birmarket kateqoriyası', picker, 'Seçəndə komissiya avtomatik yazılır'),
+    h('div', { class: 'row2' }, field('Komissiya %', comm), field('Bağlama tipi', pkg, 'Paket: 1 kq-a qədər')),
     h('div', { class: 'row2' }, field(isNew ? 'Alınan say' : 'Cəmi alınan say', qty), field('Minimum stok', minS)),
     preview,
     h('button', { class: 'btn primary block', onclick: async (e) => {
-      const row = { name: name.value.trim(), sku: sku.value.trim() || nextSku(), category: cat.value, purchase_price: num(buy.value) ?? 0, sale_price: num(sell.value) ?? 0, commission_pct: num(comm.value) ?? 0, package_type: pkg.value, purchased_qty: Math.max(0, parseInt(qty.value, 10) || 0), min_stock: minS.value === '' ? null : Math.max(0, parseInt(minS.value, 10) || 0) };
+      const row = { name: name.value.trim(), sku: sku.value.trim() || nextSku(), category: cat.value, purchase_price: num(buy.value) ?? 0, sale_price: num(sell.value) ?? 0, commission_pct: num(comm.value) ?? 0, package_type: pkg.value, bm_category: bmCat, purchased_qty: Math.max(0, parseInt(qty.value, 10) || 0), min_stock: minS.value === '' ? null : Math.max(0, parseInt(minS.value, 10) || 0) };
       if (!row.name) return toast('Məhsulun adını yaz');
       e.target.disabled = true;
       try {
@@ -989,6 +1038,7 @@ function openExpenseForm(e) {
 function viewCalc() {
   const buy = h('input', { class: 'input', inputmode: 'decimal', placeholder: '0,00' });
   const comm = h('input', { class: 'input', inputmode: 'decimal', value: '15' });
+  const picker = commissionPicker(null, (c) => { if (c) { comm.value = String(c.pct).replace('.', ','); calc(); } });
   const pkg = select(PACKAGES, 'Paket');
   const method = select(Object.keys(fees()), 'Bank kartı');
   const margin = h('input', { class: 'input', inputmode: 'decimal', value: '30' });
@@ -1026,6 +1076,7 @@ function viewCalc() {
   return h('div', null, topbar('Qiymət kalkulyatoru'),
     h('div', { class: 'card' },
       h('div', { class: 'row2' }, field('Alış qiyməti (AZN)', buy), field('İstədiyin marja %', margin)),
+      field('Birmarket kateqoriyası', picker, 'Məhsulun növünü yaz və seç: komissiya özü yazılır'),
       h('div', { class: 'row2' }, field('Komissiya %', comm), field('Bağlama tipi', pkg)),
       field('Ödəniş üsulu', method)),
     h('div', { class: 'section' }, out));
