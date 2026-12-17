@@ -29,6 +29,23 @@ const S = {
   installPrompt: null
 };
 
+/* ---------- theme ---------- */
+const THEMES = [['auto', 'Avtomatik'], ['light', 'İşıqlı'], ['dark', 'Tünd']];
+function applyTheme(t = localStorage.getItem('theme') || 'auto') {
+  if (t === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', t);
+  const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#0e0f14' : '#4f46e5');
+}
+applyTheme();
+function themeCard() {
+  const cur = localStorage.getItem('theme') || 'auto';
+  return h('div', { class: 'card section' },
+    h('div', { class: 'section-title' }, 'Görünüş'),
+    h('div', { class: 'theme-seg', role: 'group', 'aria-label': 'Görünüş' }, THEMES.map(([id, l]) =>
+      h('button', { class: cur === id ? 'active' : '', 'aria-pressed': String(cur === id), onclick: () => { localStorage.setItem('theme', id); applyTheme(id); render(); } }, l))),
+    h('div', { class: 'small muted', style: 'margin-top:8px' }, 'Avtomatik: telefonun və ya kompüterin gecə/gündüz rejiminə uyğun dəyişir.'));
+}
+
 /* ---------- helpers ---------- */
 const $app = document.getElementById('app');
 const $sheet = document.getElementById('sheet-root');
@@ -382,7 +399,10 @@ function render() {
     h('div', { class: 'brand' }, logoMark(), 'EloriaStore'),
     h('button', { class: 'side-btn side-sell', onclick: () => openSaleSheet() }, icon('plus'), 'Satış et'),
     NAV.filter((n) => n.id !== 'settings' || isOwner()).map((n) => h('button', { class: 'side-btn' + (S.view === n.id ? ' active' : ''), onclick: () => go(n.id) }, icon(n.icon), n.label)),
-    h('div', { class: 'side-foot' }, S.user.email)
+    h('div', { class: 'side-foot' },
+      h('button', { class: 'link small', style: 'display:block;margin-bottom:6px', onclick: () => { const order = THEMES.map((t) => t[0]); const cur = localStorage.getItem('theme') || 'auto'; const nx = order[(order.indexOf(cur) + 1) % order.length]; localStorage.setItem('theme', nx); applyTheme(nx); render(); } },
+        'Görünüş: ' + Object.fromEntries(THEMES)[localStorage.getItem('theme') || 'auto']),
+      S.user.email)
   );
   const moreActive = ['expenses', 'calc', 'settings', 'more'].includes(S.view);
   const bottom = h('nav', { class: 'bottom-nav', 'aria-label': 'Əsas menyu' },
@@ -473,7 +493,7 @@ function expectedSummary() {
 }
 function incomeExpenseCard(cur, r) {
   const L = (label, v, o = {}) => h('div', { class: 'line' + (o.cls ? ' ' + o.cls : '') },
-    h('span', null, label), h('span', { style: o.color ? 'color:' + o.color : null }, (o.sign || '') + money(v)));
+    h('span', null, label), h('span', { style: o.color ? 'color:' + o.color : null }, (Math.abs(v) < 0.005 ? '' : (o.sign || '')) + money(Math.abs(v) < 0.005 ? 0 : v)));
   const col = (v) => v >= 0 ? 'var(--ok)' : 'var(--bad)';
   const cashNet = round2(cur.payout - cur.stockSpend - cur.expenses);
   return h('div', { class: 'card section ie' },
@@ -1320,6 +1340,7 @@ function viewCalc() {
 function viewMore() {
   const items = [['expenses', 'Xərclər', 'wallet', 'Reklam, qablaşdırma və s.'], ['calc', 'Qiymət kalkulyatoru', 'calc', 'Hansı qiymətə satım?'], ...(isOwner() ? [['settings', 'Ayarlar', 'gear', 'İstifadəçilər, tariflər, kateqoriyalar, ixrac']] : [])];
   return h('div', null, topbar('Daha çox'),
+    themeCard(),
     h('div', { class: 'list' }, items.map(([id, l, ic, sub]) => h('button', { class: 'item', onclick: () => go(id) },
       h('div', { class: 'avatar' }, icon(ic)), h('div', { class: 'item-main' }, h('div', { class: 'item-title' }, l), h('div', { class: 'item-sub' }, sub)), icon('chev')))),
     isOwner() ? h('div', { class: 'small muted', style: 'text-align:center;margin-top:24px' }, S.user.email)

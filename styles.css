@@ -20,7 +20,7 @@
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme=light]) {
     --bg: #0e0f14;
     --card: #181a22;
     --fg: #eceef5;
@@ -38,6 +38,24 @@
     --shadow: none;
     color-scheme: dark;
   }
+}
+:root[data-theme=dark] {
+    --bg: #0e0f14;
+    --card: #181a22;
+    --fg: #eceef5;
+    --muted: #9095a8;
+    --line: #2a2d38;
+    --primary: #818cf8;
+    --primary-soft: #23264a;
+    --ok: #34d399;
+    --ok-soft: #10302a;
+    --warn: #fbbf24;
+    --warn-soft: #3a2e10;
+    --bad: #f87171;
+    --bad-soft: #3b1818;
+    --pending: #4f46e5;
+    --shadow: none;
+    color-scheme: dark;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
@@ -294,3 +312,7 @@ body.ro .bottom-nav { grid-template-columns: repeat(4, 1fr); }
 @media (min-width: 760px) { .ie-grid { grid-template-columns: 1fr 1fr; gap: 28px; } }
 .ie-head { font-weight: 700; font-size: 15px; }
 .breakdown .line.big { font-size: 16px; }
+
+.theme-seg { display: flex; background: var(--bg); border-radius: 12px; padding: 3px; gap: 3px; }
+.theme-seg button { flex: 1; border: 0; background: transparent; padding: 9px 6px; border-radius: 9px; font: inherit; font-size: 14px; font-weight: 600; color: var(--muted); cursor: pointer; }
+.theme-seg button.active { background: var(--card); color: var(--fg); box-shadow: var(--shadow); }
