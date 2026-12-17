@@ -56,9 +56,9 @@ function applyTheme(t = localStorage.getItem('theme') || 'auto') {
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#0e0f14' : (ACCENTS.find((a) => a[0] === accent) || ACCENTS[0])[2]);
 }
 applyTheme();
-function themeCard() {
+function themeCard(bare) {
   const cur = localStorage.getItem('theme') || 'auto';
-  return h('div', { class: 'card section' },
+  return h('div', { class: 'card' + (bare ? '' : ' section') },
     h('div', { class: 'section-title' }, 'Rəng'),
     h('div', { class: 'theme-seg', role: 'group', 'aria-label': 'Rəng', style: 'margin-bottom:14px' }, ACCENTS.map(([id, l, col]) => {
       const on = (localStorage.getItem('accent') || 'teal') === id;
@@ -1752,16 +1752,31 @@ function viewCalc() {
 
 /* ---------- More / Settings ---------- */
 function viewMore() {
-  const items = [['expenses', 'Xərclər', 'wallet', 'Reklam, qablaşdırma və s.'], ['calc', 'Qiymət kalkulyatoru', 'calc', 'Hansı qiymətə satım?'], ...(isOwner() ? [['settings', 'Ayarlar', 'gear', 'İstifadəçilər, tariflər, kateqoriyalar, ixrac']] : [])];
+  const today = localISO(), ym = today.slice(0, 7);
+  const expMonth = S.expenses.filter((e) => e.date.slice(0, 7) === ym);
+  const expSum = round2(expMonth.reduce((t, e) => t + Number(e.amount), 0));
+  const mr = periodRange('month'); const mc = summarize(mr);
+  const row = (id, l, ic, sub, onclick, right) => h('button', { class: 'more-row', onclick: onclick || (() => go(id)) },
+    h('div', { class: 'avatar' }, icon(ic)),
+    h('div', { class: 'item-main' }, h('div', { class: 'item-title' }, l), h('div', { class: 'item-sub' }, sub)),
+    right || null, h('span', { class: 'more-chev' }, icon('chev')));
+  const group = (title, rows) => h('div', { class: 'more-group section' }, h('div', { class: 'more-group-h' }, title), h('div', { class: 'card more-card' }, rows));
+  const name = (S.settings && S.settings.store_name) || 'EloriaStore';
+  const role = isOwner() ? 'Sahib' : ROLE_LABEL[S.role];
   return h('div', null, topbar('Daha çox'),
-    h('div', { class: 'list more-list' }, items.map(([id, l, ic, sub]) => h('button', { class: 'item', onclick: () => go(id) },
-      h('div', { class: 'avatar' }, icon(ic)), h('div', { class: 'item-main' }, h('div', { class: 'item-title' }, l), h('div', { class: 'item-sub' }, sub)), icon('chev')))),
-    h('div', { class: 'section' }, themeCard()),
-    isOwner() ? h('div', { class: 'small muted', style: 'text-align:center;margin-top:24px' }, S.user.email)
-      : h('div', { class: 'card section' },
-        h('div', { class: 'kv' }, h('span', { class: 'muted' }, 'Hesab'), h('span', null, S.user.email)),
-        h('div', { class: 'kv' }, h('span', { class: 'muted' }, 'İcazə'), h('span', null, ROLE_LABEL[S.role])),
-        h('button', { class: 'btn danger block keep', style: 'margin-top:12px', onclick: async () => { await sb.auth.signOut({ scope: 'local' }); } }, 'Çıxış')));
+    h('div', { class: 'card more-profile' },
+      h('div', { class: 'more-logo' }, logoMark()),
+      h('div', { class: 'item-main' }, h('div', { class: 'more-name' }, name), h('div', { class: 'item-sub more-mail' }, S.user.email)),
+      h('span', { class: 'pill ' + (isOwner() ? 'ok' : 'info') }, role)),
+    group('Alətlər', [
+      row('expenses', 'Xərclər', 'wallet', expMonth.length ? `Bu ay ${expMonth.length} xərc` : 'Bu ay xərc yoxdur', null, h('b', { class: 'num more-val' }, money(expSum))),
+      row('report', 'Hesabat', 'doc', 'Bu ay · PDF və Excel', () => openReportSheet(), h('b', { class: 'num more-val', style: 'color:' + (mc.net >= 0 ? 'var(--ok)' : 'var(--bad)') }, money(mc.net))),
+      row('calc', 'Qiymət kalkulyatoru', 'calc', 'Hansı qiymətə satım? Nə qazanaram?')]),
+    isOwner() ? group('İdarəetmə', [row('settings', 'Ayarlar', 'gear', 'İstifadəçilər, tariflər, nüsxələr')]) : null,
+    h('div', { class: 'more-group section' }, h('div', { class: 'more-group-h' }, 'Görünüş'), themeCard(true)),
+    h('div', { class: 'section more-foot' },
+      h('button', { class: 'btn danger block keep', onclick: async () => { await sb.auth.signOut({ scope: 'local' }); } }, 'Hesabdan çıx'),
+      h('div', { class: 'small muted' }, 'EloriaStore · Birmarket satıcı uçotu')));
 }
 async function adminCall(body) {
   const { data, error } = await sb.functions.invoke('admin-users', { body });
