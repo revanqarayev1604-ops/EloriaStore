@@ -1250,17 +1250,19 @@ function cardPhoto(p) {
   return ph;
 }
 function productCard(p) {
-  const ue = unitEconomics(p);
-  return h('button', { class: 'pcard', onclick: () => openProductDetail(p) },
-    cardPhoto(p),
+  const ue = unitEconomics(p), sold = soldQty(p.id);
+  const photo = cardPhoto(p);
+  photo.append(h('span', { class: 'pc-badge ' + marginTone(ue.margin) }, pct(ue.margin)));
+  return h('button', { class: 'pcard prod-card', onclick: () => openProductDetail(p) },
+    photo,
     h('div', { class: 'pcard-body' },
       h('div', { class: 'pcard-title' }, p.name),
       h('div', { class: 'item-sub' }, p.sku + ' · ' + p.category),
-      h('div', { class: 'pcard-price' },
-        h('span', { class: 'item-amount num' }, money(p.sale_price)),
-        h('span', { class: 'small num', style: 'color:' + (ue.profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, (ue.profit >= 0 ? '+' : '') + money(ue.profit))),
-      h('div', { style: 'margin-top:6px;display:flex;gap:6px;flex-wrap:wrap' }, stockPill(p), h('span', { class: 'pill ' + marginTone(ue.margin) }, pct(ue.margin)), p.archived ? h('span', { class: 'pill info' }, 'Arxivdə') : null))
-  );
+      h('div', { class: 'pc-foot' },
+        h('div', { class: 'pcard-price' },
+          h('span', { class: 'item-amount num' }, money(p.sale_price)),
+          h('span', { class: 'small num', style: 'color:' + (ue.profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, (ue.profit >= 0 ? '+' : '') + money(ue.profit))),
+        h('div', { class: 'pc-pills' }, stockPill(p), sold ? h('span', { class: 'pill info pc-sold' }, sold + ' satılıb') : null, p.archived ? h('span', { class: 'pill info' }, 'Arxivdə') : null))));
 }
 function viewToggle(key = 'productView') {
   const opts = [['list', 'vlist', 'Siyahı'], ['2', 'vgrid4', 'Sırada 2'], ['3', 'vgrid6', 'Sırada 3']];
