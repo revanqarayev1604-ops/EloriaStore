@@ -632,47 +632,92 @@ function reportData(r) {
   };
 }
 function openReportSheet() {
-  const r = periodRange();
-  const d = reportData(r);
-  openSheet('Hesabat · ' + r.label, h('div', null,
-    h('div', { class: 'breakdown num' },
-      h('div', { class: 'line' }, h('span', null, 'Pulu köçmüş satış'), h('span', null, d.cur.paidCount + ' sifariş')),
-      h('div', { class: 'line' }, h('span', null, 'Gəlir (hesaba köçən)'), h('span', null, money(d.cur.payout))),
-      h('div', { class: 'line' }, h('span', null, 'Xərclər'), h('span', null, money(d.cur.expenses))),
-      h('div', { class: 'line total' }, h('span', null, 'Xalis mənfəət'), h('span', { style: 'color:' + (d.cur.net >= 0 ? 'var(--ok)' : 'var(--bad)') }, money(d.cur.net)))),
-    h('div', { class: 'small muted', style: 'margin-bottom:12px' }, 'Dövrü Paneldəki düymələrlə dəyiş (Bu ay, Başqa ay…). Hesabata mənfəət hesabı, pul axını, məhsullar üzrə marja, satışlar, xərclər və gözlənilən sifarişlər daxildir.'),
-    h('button', { class: 'btn primary block', onclick: () => printReport(d) }, 'PDF kimi yadda saxla / çap et'),
-    h('button', { class: 'btn block', style: 'margin-top:8px', onclick: () => reportCSV(d) }, 'Excel üçün yüklə (CSV)'),
-    h('div', { class: 'small muted', style: 'margin-top:10px' }, 'PDF: açılan çap pəncərəsində "PDF kimi saxla" seç. iPhone-da: Paylaş → Çap et → şəkli iki barmaqla böyüt → Paylaş → Fayllarda saxla.')));
+  const body = h('div', { class: 'rep-sheet' });
+  const paint = () => {
+    const r = periodRange(); const d = reportData(r); const c = d.cur;
+    const months = monthOptions();
+    const openPay = round2(d.open.reduce((t, s) => t + saleCalc(s).payout, 0));
+    const chips = h('div', { class: 'chips rep-chips' },
+      [['month', 'Bu ay'], ['week', 'Bu həftə'], ['today', 'Bu gün'], ['all', 'Bütün dövr']].map(([id, l]) =>
+        h('button', { class: 'chip' + (S.period === id ? ' active' : ''), onclick: () => { S.period = id; render(); paint(); } }, l)),
+      months.length ? select([['', 'Başqa ay…'], ...months], S.period === 'custom' ? S.customMonth : '', {
+        class: 'chip' + (S.period === 'custom' ? ' active' : ''), 'aria-label': 'Ay seç',
+        onchange: (e) => { if (e.target.value) { S.period = 'custom'; S.customMonth = e.target.value; render(); paint(); } }
+      }) : null);
+    const tile = (label, v, opt = {}) => h('div', { class: 'rep-tile' + (opt.cls ? ' ' + opt.cls : '') }, h('span', null, label), h('b', { class: 'num', style: opt.color ? 'color:' + opt.color : null }, v));
+    const col = (v) => v >= 0 ? 'var(--ok)' : 'var(--bad)';
+    const inc = [
+      ['Mənfəət hesabı və pul axını', null],
+      ['Məhsullar üzrə qazanc və marja', d.products.length],
+      ['Pulu köçmüş satışlar', d.paid.length],
+      ['Xərclər', d.expenses.length],
+      ['Pulu hələ köçməyən sifarişlər', d.open.length]];
+    body.replaceChildren(
+      chips,
+      h('div', { class: 'rep-period small muted' }, r.from !== '0000-01-01' ? `${fmtDate(r.from)} – ${fmtDate(r.to)}` : 'Bütün qeydlər'),
+      h('div', { class: 'rep-tiles' },
+        tile('Xalis mənfəət', money(c.net), { cls: 'main', color: col(c.net) }),
+        tile('Gəlir (köçən' + (c.directIn ? ' + əldən' : '') + ')', money(c.payout)),
+        tile('Xərclər', money(c.expenses)),
+        tile('Marja', pct(c.margin))),
+      h('div', { class: 'rep-line small muted' }, `${c.paidCount} satışın pulu köçüb` + (d.open.length ? ` · ${d.open.length} sifariş gözlənilir (≈ ${money(openPay)})` : '')),
+      h('div', { class: 'rep-inc' }, h('div', { class: 'small muted rep-inc-h' }, 'Hesabatda'),
+        inc.map(([l, n]) => h('div', { class: 'rep-inc-row' + (n === 0 ? ' off' : '') }, h('span', { class: 'rep-dot' }), h('span', null, l), n == null ? null : h('span', { class: 'muted num' }, String(n))))),
+      h('div', { class: 'btn-row rep-btns' },
+        h('button', { class: 'btn primary', onclick: () => printReport(d) }, icon('doc'), 'PDF / Çap'),
+        h('button', { class: 'btn', onclick: () => reportCSV(d) }, icon('vlist'), 'Excel (CSV)')),
+      h('details', { class: 'rep-help small muted' }, h('summary', null, 'PDF necə saxlanır?'),
+        h('div', null, 'Kompüterdə: çap pəncərəsində "PDF kimi saxla" seç.'),
+        h('div', null, 'iPhone-da: Paylaş → Çap et → önizləməni iki barmaqla böyüt → Paylaş → Fayllarda saxla.')));
+  };
+  paint();
+  openSheet('Hesabat', body);
 }
 function reportHTML(d) {
   const { cur, r } = d;
-  const tr = (cells, cls) => h('tr', cls ? { class: cls } : null, cells.map((c, i) => h(i ? 'td' : 'td', { class: typeof c === 'number' ? 'n' : null }, typeof c === 'number' ? money(c) : (c ?? ''))));
-  const table = (head, rows, foot) => {
-    const first = rows[0] ? [...rows[0].children] : [];
-    return h('table', null, h('thead', null, h('tr', null, head.map((x, i) => h('th', { class: first[i] && first[i].classList.contains('n') ? 'n' : null }, x)))), h('tbody', null, rows), foot ? h('tfoot', null, foot) : null);
-  };
-  const sec = (title, body) => h('section', null, h('h2', null, title), body);
-  const kv = (rows) => h('table', { class: 'kv' }, h('tbody', null, rows.map(([k, v, cls]) => h('tr', cls ? { class: cls } : null, h('td', null, k), h('td', { class: 'n' }, money(v))))));
+  const N = (v) => h('td', { class: 'n' }, v);
+  const sec = (title, body, cls) => h('section', cls ? { class: cls } : null, h('h2', null, title), body);
+  const table = (head, nums, rows, foot) => h('table', null,
+    h('thead', null, h('tr', null, head.map((x, i) => h('th', { class: nums.includes(i) ? 'n' : null }, x)))),
+    h('tbody', null, rows), foot ? h('tfoot', null, foot) : null);
+  const row = (cells, nums, cls) => h('tr', cls ? { class: cls } : null, cells.map((c, i) => nums.includes(i) ? N(typeof c === 'number' ? money(c) : c) : h('td', null, c ?? '')));
+  const kv = (rows) => h('table', { class: 'rkv' }, h('tbody', null, rows.filter(Boolean).map(([k, v, cls]) => h('tr', cls ? { class: cls } : null, h('td', null, k), N(money(v))))));
   const name = (S.settings && S.settings.store_name) || 'EloriaStore';
+  const openPay = round2(d.open.reduce((t, s) => t + saleCalc(s).payout, 0));
+  const sign = (v) => (v < 0 ? 'neg' : 'pos');
+  const kpi = (k, v, sub, cls) => h('div', { class: cls || null }, h('span', null, k), h('b', null, v), sub ? h('small', null, sub) : null);
+  const prodName = (o) => h('td', { class: 'nm' }, o.p.sku ? h('span', { class: 'sku' }, o.p.sku + ' ') : null, o.p.name || 'Silinmiş məhsul');
   return h('div', { class: 'report' },
-    h('header', null, h('h1', null, name + ' — satış və mənfəət hesabatı'), h('div', { class: 'meta' }, `Dövr: ${r.label}${r.from !== '0000-01-01' ? ` (${fmtDate(r.from)} – ${fmtDate(r.to)})` : ''} · Hazırlanıb: ${fmtDate(localISO())}`)),
+    h('header', null,
+      h('div', null, h('div', { class: 'brand' }, name), h('h1', null, 'Satış və mənfəət hesabatı')),
+      h('div', { class: 'meta' }, h('b', null, r.label), h('div', null, r.from !== '0000-01-01' ? `${fmtDate(r.from)} – ${fmtDate(r.to)}` : 'Bütün qeydlər'), h('div', null, 'Hazırlanıb: ' + fmtDate(localISO())))),
+    h('div', { class: 'kpis' },
+      kpi('Xalis mənfəət', money(cur.net), 'marja ' + pct(cur.margin), 'main ' + sign(cur.net)),
+      kpi('Gəlir (hesaba köçən)', money(cur.payout), `${cur.paidCount} satış` + (cur.directIn ? ` · əldən ${money(cur.directIn)}` : '')),
+      kpi('Xərclər', money(cur.expenses), cur.expByType.length ? cur.expByType.length + ' növ' : '—'),
+      kpi('Gözlənilən köçürmə', money(openPay), d.open.length + ' sifariş')),
     h('div', { class: 'two' },
       sec('Mənfəət hesabı', kv([
-        [`Satış qiyməti (${cur.paidCount} sifariş)`, cur.pRev, 'm'], ['Birmarket tutub', -cur.deductions, 'm'], ['Gəlir (hesaba köçən)', cur.payout, 'b'], ['Satılan malın alış dəyəri', -cur.cost],
-        ['Satışdan qazanc', cur.grossProfit, 'b'], ...cur.expByType.map(([t, v]) => ['Xərc: ' + t, -v]), ['Xalis mənfəət', cur.net, 'b big']])),
-      sec('Pul axını', kv([['Birmarket-dən daxil olan', round2(cur.payout - cur.directIn)], ...(cur.directIn ? [['Əldən satışdan', cur.directIn]] : []), ['Mal alışına çıxan', -cur.stockSpend], ['Xərclərə çıxan', -cur.expenses], ['Pulun dəyişməsi', d.cashNet, 'b big']]))),
-    h('div', { class: 'kpis' }, [['Real marja (köçənə görə)', pct(cur.margin)], ['Sifarişlər (bu dövrdə verilən)', cur.orders + ' · ' + money(cur.revenue)], ['Qaytarılma / ləğv', String(cur.returned)], ['Gözlənilən köçürmə', d.open.length + ' · ' + money(round2(d.open.reduce((t, s) => t + saleCalc(s).payout, 0)))]].map(([k, v]) => h('div', null, h('span', null, k), h('b', null, v)))),
-    sec('Məhsullar üzrə qazanc və marja', d.products.length ? table(['Məhsul', 'Say', 'Satış', 'Tutulma', 'Köçən', 'Alış dəyəri', 'Xalis qazanc', 'Real marja', 'Plan marja'],
-      d.products.map((o) => h('tr', null, h('td', null, (o.p.sku ? o.p.sku + ' · ' : '') + (o.p.name || 'Silinmiş')), h('td', { class: 'n' }, String(o.qty)), ...[o.rev, o.ded, o.paid, o.cost, o.profit].map((v) => h('td', { class: 'n' }, money(v))), h('td', { class: 'n' }, pct(o.margin)), h('td', { class: 'n' }, pct(o.plan)))))
-      : h('p', null, 'Pulu köçmüş satış yoxdur.')),
-    sec('Pulu köçmüş satışlar', d.paid.length ? table(['Sifariş', 'Köçüb', 'Məhsul', 'Say', 'Satış', 'Tutulma', 'Köçən', 'Alış', 'Qazanc'],
-      d.paid.map((s) => { const c = saleCalc(s); return tr([fmtDate(s.date), isDirect(s) ? 'əldən' : fmtDate(s.payout_date), c.product.name || '', String(s.qty), c.revenue, c.ded, c.payout, c.cost, c.profit]); }),
-      tr(['Cəmi', '', '', '', cur.pRev, cur.deductions, cur.payout, cur.cost, cur.grossProfit], 'b')) : h('p', null, 'Yoxdur.')),
-    sec('Xərclər', d.expenses.length ? table(['Tarix', 'Növ', 'Təsvir', 'Məbləğ'], d.expenses.map((e) => tr([fmtDate(e.date), e.type, e.description || '', e.amount])), tr(['Cəmi', '', '', cur.expenses], 'b')) : h('p', null, 'Yoxdur.')),
-    d.open.length ? sec('Pulu hələ köçməyən sifarişlər (təxmini)', table(['Sifariş', 'Məhsul', 'Status', 'Satış', 'Köçəcək ≈', 'Qazanc ≈'],
-      d.open.map((s) => { const c = saleCalc(s); return tr([fmtDate(s.date), c.product.name || '', s.status, c.revenue, c.payout, c.profit]); }))) : null,
-    h('footer', null, 'Mənfəət yalnız pulu hesaba köçmüş satışlardan hesablanır (köçmə tarixinə görə). Mal alışı xərc deyil: mal satılanda onun alış dəyəri mənfəətdən çıxılır.'));
+        [`Satış qiyməti (${cur.paidCount} sifariş)`, cur.pRev, 'sub'], ['Birmarket tutub', -cur.deductions, 'sub'],
+        [cur.directIn ? 'Gəlir (köçən + əldən)' : 'Gəlir (hesaba köçən)', cur.payout, 'b'], ['Satılan malın alış dəyəri', -cur.cost],
+        ['Satışdan qazanc', cur.grossProfit, 'b'], ...cur.expByType.map(([t, v]) => ['Xərc: ' + t, -v, 'sub']),
+        ['Xalis mənfəət', cur.net, 'b big ' + sign(cur.net)]])),
+      sec('Pul axını', h('div', null, kv([
+        ['Birmarket-dən daxil olan', round2(cur.payout - cur.directIn)], cur.directIn ? ['Əldən satışdan', cur.directIn] : null,
+        ['Mal alışına çıxan', -cur.stockSpend], ['Xərclərə çıxan', -cur.expenses], ['Pulun dəyişməsi', d.cashNet, 'b big ' + sign(d.cashNet)]]),
+        h('p', { class: 'note' }, 'Mal alışı xərc sayılmır: o pul anbara qoyulur. Mal satılanda onun alış dəyəri mənfəətdən çıxılır.')))),
+    sec('Məhsullar üzrə qazanc və marja', d.products.length ? table(['Məhsul', 'Say', 'Satış', 'Tutulma', 'Köçən', 'Alış dəyəri', 'Qazanc', 'Marja', 'Plan'], [1, 2, 3, 4, 5, 6, 7, 8],
+      d.products.map((o) => h('tr', null, prodName(o), N(String(o.qty)), ...[o.rev, o.ded, o.paid, o.cost].map((v) => N(money(v))), h('td', { class: 'n ' + sign(o.profit) }, money(o.profit)), N(pct(o.margin)), h('td', { class: 'n dim' }, pct(o.plan)))))
+      : h('p', { class: 'empty' }, 'Bu dövrdə pulu köçmüş satış yoxdur.')),
+    sec('Pulu köçmüş satışlar', d.paid.length ? table(['Sifariş', 'Köçüb', 'Məhsul', 'Say', 'Satış', 'Tutulma', 'Köçən', 'Alış', 'Qazanc'], [3, 4, 5, 6, 7, 8],
+      d.paid.map((s) => { const c = saleCalc(s); return row([fmtDate(s.date), isDirect(s) ? 'əldən' : fmtDate(s.payout_date), c.product.name || '', String(s.qty), c.revenue, c.ded, c.payout, c.cost, c.profit], [3, 4, 5, 6, 7, 8]); }),
+      row(['Cəmi', '', '', '', cur.pRev, cur.deductions, cur.payout, cur.cost, cur.grossProfit], [4, 5, 6, 7, 8])) : h('p', { class: 'empty' }, 'Yoxdur.')),
+    sec('Xərclər', d.expenses.length ? table(['Tarix', 'Növ', 'Təsvir', 'Məbləğ'], [3],
+      d.expenses.map((e) => row([fmtDate(e.date), e.type, e.description || '—', e.amount], [3])), row(['Cəmi', '', '', cur.expenses], [3])) : h('p', { class: 'empty' }, 'Bu dövrdə xərc yoxdur.')),
+    d.open.length ? sec('Pulu hələ köçməyən sifarişlər (təxmini)', table(['Sifariş', 'Məhsul', 'Status', 'Satış', 'Köçəcək ≈', 'Qazanc ≈'], [3, 4, 5],
+      d.open.map((s) => { const c = saleCalc(s); return row([fmtDate(s.date), c.product.name || '', s.status, c.revenue, c.payout, c.profit], [3, 4, 5]); }),
+      row(['Cəmi', '', '', round2(d.open.reduce((t, s) => t + saleCalc(s).revenue, 0)), openPay, round2(d.open.reduce((t, s) => t + saleCalc(s).profit, 0))], [3, 4, 5]))) : null,
+    h('footer', null, h('span', null, 'Mənfəət yalnız pulu hesaba köçmüş satışlardan, köçmə tarixinə görə hesablanır. Marja = xalis qazanc ÷ hesaba köçən.'), h('span', null, name)));
 }
 function printReport(d) {
   const root = h('div', { id: 'print-root' }, reportHTML(d));
