@@ -488,6 +488,9 @@ const inRange = (iso, r) => iso >= r.from && iso <= r.to;
 // Profit counts only money the user confirmed with "Pul köçdü" (payout_date set), by the date it arrived.
 function isPaid(s) { return s.status === 'Çatdırıldı' && !!s.payout_date && s.actual_deduction != null; }
 function summarize(r) {
+  const o = summarizeRaw(r); o.margin = o.payout ? o.net / o.payout : null; return o;
+}
+function summarizeRaw(r) {
   const sales = S.sales.filter((s) => inRange(s.date, r));
   const valid = sales.filter((s) => !VOID.includes(s.status));
   const pending = valid.filter((s) => PENDING.includes(s.status));
@@ -498,7 +501,7 @@ function summarize(r) {
   return {
     revenue: sum(valid, (c) => c.revenue), orders: valid.length, units: valid.reduce((t, s) => t + s.qty, 0),
     paidCount: paid.length, pRev, payout: sum(paid, (c) => c.payout), deductions: sum(paid, (c) => c.ded), cost: sum(paid, (c) => c.cost),
-    grossProfit: pProfit, expenses: exp, net: round2(pProfit - exp), margin: pRev ? (pProfit - exp) / pRev : null,
+    grossProfit: pProfit, expenses: exp, net: round2(pProfit - exp), margin: null,
     pendingCount: pending.length, pendingAmount: sum(pending, (c) => c.revenue),
     returned: sales.filter((s) => VOID.includes(s.status)).length, allOrders: sales.length,
     overcharged: paid.filter((s) => saleCalc(s).over > 0.1),
@@ -519,32 +522,35 @@ function incomeExpenseCard(cur, r) {
   const col = (v) => v >= 0 ? 'var(--ok)' : 'var(--bad)';
   const cashNet = round2(cur.payout - cur.stockSpend - cur.expenses);
   // where each manat of revenue went: profit, goods cost, Birmarket, expenses
+  // income is what actually arrived in the account (after Birmarket's cut); it splits into
+  // the cost of the goods sold, expenses and what is left as profit
+  const inc = cur.payout;
   const parts = [
     { k: 'profit', label: 'Xalis mənfəət', v: Math.max(0, cur.net), cls: 's1' },
     { k: 'cost', label: 'Malın alış dəyəri', v: cur.cost, cls: 's2' },
-    { k: 'bm', label: 'Birmarket tutulması', v: cur.deductions, cls: 's3' },
     { k: 'exp', label: 'Xərclər', v: cur.expenses, cls: 's4' }
   ];
-  const whole = Math.max(cur.pRev, parts.reduce((t, x) => t + x.v, 0)) || 1;
+  const whole = Math.max(inc, parts.reduce((t, x) => t + x.v, 0)) || 1;
   const loss = cur.net < 0 ? -cur.net : 0;
   const tip = h('div', { class: 'chart-tip hidden' });
   const bar = h('div', { class: 'split-bar', role: 'img', 'aria-label': 'Gəlirin bölgüsü' },
     parts.filter((x) => x.v > 0).map((x) => {
       const seg = h('i', { class: x.cls, style: `flex-grow:${x.v}` });
-      const show = () => { tip.textContent = `${x.label}: ${money(x.v)} · ${pct(cur.pRev ? x.v / cur.pRev : null)}`; tip.style.left = (seg.offsetLeft + seg.offsetWidth / 2) + 'px'; tip.style.top = '0px'; tip.classList.remove('hidden'); };
+      const show = () => { tip.textContent = `${x.label}: ${money(x.v)} · ${pct(inc ? x.v / inc : null)}`; tip.style.left = (seg.offsetLeft + seg.offsetWidth / 2) + 'px'; tip.style.top = '0px'; tip.classList.remove('hidden'); };
       seg.addEventListener('pointerenter', show); seg.addEventListener('pointerdown', show); seg.addEventListener('pointerleave', () => tip.classList.add('hidden'));
       return seg;
     }),
-    loss && cur.pRev ? h('b', { class: 'rev-mark', style: `left:${cur.pRev / whole * 100}%` }) : null);
+    loss && inc ? h('b', { class: 'rev-mark', style: `left:${inc / whole * 100}%` }) : null);
   const legend = h('div', { class: 'split-legend num' }, parts.map((x) => (x.k === 'profit' && loss) ? null :
-    h('div', { class: 'sl-row' }, h('i', { class: x.cls }), h('span', null, x.label), h('b', null, money(x.v)), h('em', null, pct(cur.pRev ? x.v / cur.pRev : null)))),
+    h('div', { class: 'sl-row' }, h('i', { class: x.cls }), h('span', null, x.label), h('b', null, money(x.v)), h('em', null, pct(inc ? x.v / inc : null)))),
     loss ? h('div', { class: 'sl-row loss' }, h('i', { class: 'lossdot' }), h('span', null, 'Ziyan (xərclər gəliri keçib)'), h('b', null, '−' + money(loss)), h('em', null, '')) : null);
   const tabs = [['pl', 'Mənfəət hesabı'], ['cash', 'Pul axını']];
   const which = S.ieTab || 'pl';
   const body = which === 'pl'
     ? h('div', { class: 'breakdown num' },
-      L(`Satış gəliri (${cur.paidCount} sifariş)`, cur.pRev, { sign: '+' }),
-      L('Birmarket tutulması', cur.deductions, { sign: '−' }),
+      L(`Satış qiyməti (${cur.paidCount} sifariş)`, cur.pRev, { cls: 'sub' }),
+      L('Birmarket tutub', cur.deductions, { cls: 'sub', sign: '−' }),
+      L('Gəlir (hesaba köçən)', cur.payout, { cls: 'strong', sign: '+' }),
       L('Satılan malın alış dəyəri', cur.cost, { sign: '−' }),
       L('Satışdan qazanc', cur.grossProfit, { cls: 'total', color: col(cur.grossProfit) }),
       L('Xərclər', cur.expenses, { sign: '−' }),
@@ -557,9 +563,10 @@ function incomeExpenseCard(cur, r) {
       L('Pulun dəyişməsi', cashNet, { cls: 'total big', color: col(cashNet) })),
       h('div', { class: 'small muted' }, 'Mal alışı xərc sayılmır: o pul anbara qoyulur. Mal satılanda onun alış dəyəri mənfəət hesabına düşür.'));
   return h('div', { class: 'card ie' },
-    h('div', { class: 'section-title' }, 'Gəlir hara gedir', h('span', { class: 'small muted', style: 'font-weight:500' }, money(cur.pRev) + ' gəlir')),
-    cur.pRev || cur.expenses ? h('div', { class: 'split-wrap' }, bar, tip) : h('div', { class: 'empty' }, 'Bu dövrdə pulu köçmüş satış yoxdur.'),
-    cur.pRev || cur.expenses ? legend : null,
+    h('div', { class: 'section-title' }, 'Gəlir hara gedir', h('span', { class: 'small muted', style: 'font-weight:500' }, money(inc) + ' hesaba köçüb')),
+    inc || cur.expenses ? h('div', { class: 'split-wrap' }, bar, tip) : h('div', { class: 'empty' }, 'Bu dövrdə pulu köçmüş satış yoxdur.'),
+    inc || cur.expenses ? legend : null,
+    cur.pRev ? h('div', { class: 'small muted', style: 'margin-top:6px' }, `Satış qiyməti ${money(cur.pRev)} − Birmarket ${money(cur.deductions)} = hesaba ${money(inc)}`) : null,
     h('div', { class: 'seg seg-wide', style: 'margin:14px 0 10px' }, tabs.map(([id, l]) => h('button', { class: which === id ? 'active' : '', onclick: () => { S.ieTab = id; render(); } }, l))),
     body);
 }
@@ -573,8 +580,8 @@ function productStats(cur) {
   }
   return [...m.values()].map((o) => {
     for (const k of ['rev', 'ded', 'cost', 'profit']) o[k] = round2(o[k]);
-    o.margin = o.rev ? o.profit / o.rev : null; o.perUnit = o.qty ? round2(o.profit / o.qty) : 0;
-    o.plan = o.p && o.p.id ? unitEconomics(o.p).margin : null;
+    o.paid = round2(o.rev - o.ded); o.margin = o.paid ? o.profit / o.paid : null; o.perUnit = o.qty ? round2(o.profit / o.qty) : 0;
+    if (o.p && o.p.id) { const sp = Number(o.p.sale_price) || 0, ue = unitEconomics(o.p), net = sp - ue.ded; o.plan = net ? ue.profit / net : null; } else o.plan = null;
     return o;
   });
 }
@@ -595,10 +602,10 @@ function topProducts(cur) {
         h('div', { class: 'mrow-main' },
           h('div', { class: 'mrow-top' }, h('span', { class: 'mrow-name' }, o.p.name || 'Silinmiş məhsul'), h('b', { class: 'num', style: 'color:' + (o.profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, (o.profit >= 0 ? '+' : '') + money(o.profit))),
           h('div', { class: 'pm-bar' }, h('i', { class: t, style: `width:${Math.max(0, Math.min(100, (o.margin || 0) * 100))}%` })),
-          h('div', { class: 'mrow-sub num' }, h('span', null, `${o.qty} əd. · ${money(o.rev)}`), h('span', null, h('span', { class: 'pill pm-pill ' + t }, pct(o.margin)), o.plan != null ? ' plan ' + pct(o.plan) : ''))));
+          h('div', { class: 'mrow-sub num' }, h('span', null, `${o.qty} əd. · köçüb ${money(o.paid)}`), h('span', null, h('span', { class: 'pill pm-pill ' + t }, pct(o.margin)), o.plan != null ? ' plan ' + pct(o.plan) : ''))));
     })),
     all.length > 5 ? h('button', { class: 'link small', style: 'margin-top:8px', onclick: () => { S.marginAll = !S.marginAll; render(); } }, S.marginAll ? 'Daha az göstər' : `Hamısını göstər (${all.length})`) : null,
-    h('div', { class: 'small muted', style: 'margin-top:8px' }, `Faiz: real marja (xalis qazanc ÷ satış). Plan: indiki qiymətlə gözlənilən. ${Math.round(lowM * 100)}%-dən aşağı sarı, ziyan qırmızı.`));
+    h('div', { class: 'small muted', style: 'margin-top:8px' }, `Faiz: real marja (xalis qazanc ÷ hesaba köçən). Plan: indiki qiymətlə gözlənilən. ${Math.round(lowM * 100)}%-dən aşağı sarı, ziyan qırmızı.`));
 }
 
 /* ---------- period report (PDF via print, Excel via CSV) ---------- */
@@ -618,7 +625,7 @@ function openReportSheet() {
   openSheet('Hesabat · ' + r.label, h('div', null,
     h('div', { class: 'breakdown num' },
       h('div', { class: 'line' }, h('span', null, 'Pulu köçmüş satış'), h('span', null, d.cur.paidCount + ' sifariş')),
-      h('div', { class: 'line' }, h('span', null, 'Satış gəliri'), h('span', null, money(d.cur.pRev))),
+      h('div', { class: 'line' }, h('span', null, 'Gəlir (hesaba köçən)'), h('span', null, money(d.cur.payout))),
       h('div', { class: 'line' }, h('span', null, 'Xərclər'), h('span', null, money(d.cur.expenses))),
       h('div', { class: 'line total' }, h('span', null, 'Xalis mənfəət'), h('span', { style: 'color:' + (d.cur.net >= 0 ? 'var(--ok)' : 'var(--bad)') }, money(d.cur.net)))),
     h('div', { class: 'small muted', style: 'margin-bottom:12px' }, 'Dövrü Paneldəki düymələrlə dəyiş (Bu ay, Başqa ay…). Hesabata mənfəət hesabı, pul axını, məhsullar üzrə marja, satışlar, xərclər və gözlənilən sifarişlər daxildir.'),
@@ -640,12 +647,12 @@ function reportHTML(d) {
     h('header', null, h('h1', null, name + ' — satış və mənfəət hesabatı'), h('div', { class: 'meta' }, `Dövr: ${r.label}${r.from !== '0000-01-01' ? ` (${fmtDate(r.from)} – ${fmtDate(r.to)})` : ''} · Hazırlanıb: ${fmtDate(localISO())}`)),
     h('div', { class: 'two' },
       sec('Mənfəət hesabı', kv([
-        [`Satış gəliri (${cur.paidCount} sifariş, pulu köçüb)`, cur.pRev], ['Birmarket tutulması', -cur.deductions], ['Satılan malın alış dəyəri', -cur.cost],
+        [`Satış qiyməti (${cur.paidCount} sifariş)`, cur.pRev, 'm'], ['Birmarket tutub', -cur.deductions, 'm'], ['Gəlir (hesaba köçən)', cur.payout, 'b'], ['Satılan malın alış dəyəri', -cur.cost],
         ['Satışdan qazanc', cur.grossProfit, 'b'], ...cur.expByType.map(([t, v]) => ['Xərc: ' + t, -v]), ['Xalis mənfəət', cur.net, 'b big']])),
       sec('Pul axını', kv([['Birmarket-dən daxil olan', cur.payout], ['Mal alışına çıxan', -cur.stockSpend], ['Xərclərə çıxan', -cur.expenses], ['Pulun dəyişməsi', d.cashNet, 'b big']]))),
-    h('div', { class: 'kpis' }, [['Real marja', pct(cur.margin)], ['Sifarişlər (bu dövrdə verilən)', cur.orders + ' · ' + money(cur.revenue)], ['Qaytarılma / ləğv', String(cur.returned)], ['Gözlənilən köçürmə', d.open.length + ' · ' + money(round2(d.open.reduce((t, s) => t + saleCalc(s).payout, 0)))]].map(([k, v]) => h('div', null, h('span', null, k), h('b', null, v)))),
-    sec('Məhsullar üzrə qazanc və marja', d.products.length ? table(['Məhsul', 'Say', 'Satış', 'Tutulma', 'Alış dəyəri', 'Xalis qazanc', 'Real marja', 'Plan marja'],
-      d.products.map((o) => h('tr', null, h('td', null, (o.p.sku ? o.p.sku + ' · ' : '') + (o.p.name || 'Silinmiş')), h('td', { class: 'n' }, String(o.qty)), ...[o.rev, o.ded, o.cost, o.profit].map((v) => h('td', { class: 'n' }, money(v))), h('td', { class: 'n' }, pct(o.margin)), h('td', { class: 'n' }, pct(o.plan)))))
+    h('div', { class: 'kpis' }, [['Real marja (köçənə görə)', pct(cur.margin)], ['Sifarişlər (bu dövrdə verilən)', cur.orders + ' · ' + money(cur.revenue)], ['Qaytarılma / ləğv', String(cur.returned)], ['Gözlənilən köçürmə', d.open.length + ' · ' + money(round2(d.open.reduce((t, s) => t + saleCalc(s).payout, 0)))]].map(([k, v]) => h('div', null, h('span', null, k), h('b', null, v)))),
+    sec('Məhsullar üzrə qazanc və marja', d.products.length ? table(['Məhsul', 'Say', 'Satış', 'Tutulma', 'Köçən', 'Alış dəyəri', 'Xalis qazanc', 'Real marja', 'Plan marja'],
+      d.products.map((o) => h('tr', null, h('td', null, (o.p.sku ? o.p.sku + ' · ' : '') + (o.p.name || 'Silinmiş')), h('td', { class: 'n' }, String(o.qty)), ...[o.rev, o.ded, o.paid, o.cost, o.profit].map((v) => h('td', { class: 'n' }, money(v))), h('td', { class: 'n' }, pct(o.margin)), h('td', { class: 'n' }, pct(o.plan)))))
       : h('p', null, 'Pulu köçmüş satış yoxdur.')),
     sec('Pulu köçmüş satışlar', d.paid.length ? table(['Sifariş', 'Köçüb', 'Məhsul', 'Say', 'Satış', 'Tutulma', 'Köçən', 'Alış', 'Qazanc'],
       d.paid.map((s) => { const c = saleCalc(s); return tr([fmtDate(s.date), fmtDate(s.payout_date), c.product.name || '', String(s.qty), c.revenue, c.ded, c.payout, c.cost, c.profit]); }),
@@ -670,11 +677,11 @@ function reportCSV(d) {
   const pc = (m) => m == null ? '' : String(Math.round(m * 1000) / 10).replace('.', ',') + '%';
   const { cur, r } = d;
   const rows = [['EloriaStore — satış və mənfəət hesabatı'], ['Dövr', r.label], ['Hazırlanıb', fmtDate(localISO())], [],
-    ['MƏNFƏƏT HESABI'], ['Satış gəliri (' + cur.paidCount + ' sifariş)', dec(cur.pRev)], ['Birmarket tutulması', dec(-cur.deductions)], ['Satılan malın alış dəyəri', dec(-cur.cost)],
-    ['Satışdan qazanc', dec(cur.grossProfit)], ...cur.expByType.map(([t, v]) => ['Xərc: ' + t, dec(-v)]), ['Xalis mənfəət', dec(cur.net)], ['Real marja', pc(cur.margin)], [],
+    ['MƏNFƏƏT HESABI'], ['Satış qiyməti (' + cur.paidCount + ' sifariş)', dec(cur.pRev)], ['Birmarket tutub', dec(-cur.deductions)], ['Gəlir (hesaba köçən)', dec(cur.payout)], ['Satılan malın alış dəyəri', dec(-cur.cost)],
+    ['Satışdan qazanc', dec(cur.grossProfit)], ...cur.expByType.map(([t, v]) => ['Xərc: ' + t, dec(-v)]), ['Xalis mənfəət', dec(cur.net)], ['Real marja (köçənə görə)', pc(cur.margin)], [],
     ['PUL AXINI'], ['Birmarket-dən daxil olan', dec(cur.payout)], ['Mal alışına çıxan', dec(-cur.stockSpend)], ['Xərclərə çıxan', dec(-cur.expenses)], ['Pulun dəyişməsi', dec(d.cashNet)], [],
-    ['MƏHSULLAR ÜZRƏ'], ['SKU', 'Məhsul', 'Say', 'Satış', 'Tutulma', 'Alış dəyəri', 'Xalis qazanc', 'Real marja', 'Plan marja'],
-    ...d.products.map((o) => [o.p.sku, o.p.name, o.qty, dec(o.rev), dec(o.ded), dec(o.cost), dec(o.profit), pc(o.margin), pc(o.plan)]), [],
+    ['MƏHSULLAR ÜZRƏ'], ['SKU', 'Məhsul', 'Say', 'Satış', 'Tutulma', 'Köçən', 'Alış dəyəri', 'Xalis qazanc', 'Real marja', 'Plan marja'],
+    ...d.products.map((o) => [o.p.sku, o.p.name, o.qty, dec(o.rev), dec(o.ded), dec(o.paid), dec(o.cost), dec(o.profit), pc(o.margin), pc(o.plan)]), [],
     ['PULU KÖÇMÜŞ SATIŞLAR'], ['Sifariş tarixi', 'Köçmə tarixi', 'Məhsul', 'Say', 'Satış', 'Tutulma', 'Köçən', 'Alış', 'Qazanc'],
     ...d.paid.map((s) => { const c = saleCalc(s); return [fmtDate(s.date), fmtDate(s.payout_date), c.product.name, s.qty, dec(c.revenue), dec(c.ded), dec(c.payout), dec(c.cost), dec(c.profit)]; }), [],
     ['XƏRCLƏR'], ['Tarix', 'Növ', 'Təsvir', 'Məbləğ'], ...d.expenses.map((e) => [fmtDate(e.date), e.type, e.description, dec(e.amount)]), [],
@@ -731,12 +738,12 @@ function viewPanel() {
   const over = cur.overcharged;
   const ps = payoutSummary();
   const exp = expectedSummary();
-  const totalCosts = round2(cur.pRev - cur.net);
+  const totalCosts = round2(cur.payout - cur.net);
   const heroStat = (k, v) => h('div', null, h('span', null, k), h('b', { class: 'num' }, v));
   const hero = h('div', { class: 'kpi hero dash-hero' },
     h('div', { class: 'label' }, 'Xalis mənfəət · ' + r.label, prev ? delta(cur.net, prev.net) : null),
     h('div', { class: 'value num' }, money(cur.net)),
-    h('div', { class: 'hero-stats' }, heroStat('Gəlir', money(cur.pRev)), heroStat('Bütün xərclər', money(totalCosts)), heroStat('Marja', pct(cur.margin))));
+    h('div', { class: 'hero-stats' }, heroStat('Gəlir (köçən)', money(cur.payout)), heroStat('Bütün xərclər', money(totalCosts)), heroStat('Marja', pct(cur.margin))));
   const alert = (cls, text, onclick) => h('button', { class: 'alert-row ' + cls, onclick: onclick || null, disabled: onclick ? null : true }, h('span', { class: 'adot' }), h('span', { class: 'atext' }, text), onclick ? icon('chev') : null);
   const alerts = [
     ps.overdue.length ? alert('bad', `${ps.overdue.length} sifarişin pulu ${payoutDays()} iş günündə köçməyib (${money(ps.overdue.reduce((t, x) => t + x.c.payout, 0))})`, () => { S.orderFilter = 'awaiting'; go('orders'); }) : null,
