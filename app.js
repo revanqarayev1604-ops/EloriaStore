@@ -131,6 +131,7 @@ const ICONS = {
   gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
   close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
   search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>',
+  doc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 18v-6M9 15l3 3 3-3"/></svg>',
   chev: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 18 6-6-6-6"/></svg>'
 };
 const icon = (name, cls) => h('span', { class: cls || 'ico', html: ICONS[name], style: 'display:inline-grid' });
@@ -517,30 +518,50 @@ function incomeExpenseCard(cur, r) {
     h('span', null, label), h('span', { style: o.color ? 'color:' + o.color : null }, (Math.abs(v) < 0.005 ? '' : (o.sign || '')) + money(Math.abs(v) < 0.005 ? 0 : v)));
   const col = (v) => v >= 0 ? 'var(--ok)' : 'var(--bad)';
   const cashNet = round2(cur.payout - cur.stockSpend - cur.expenses);
-  return h('div', { class: 'card section ie' },
-    h('div', { class: 'section-title' }, 'Gəlir və xərc · ' + r.label),
-    h('div', { class: 'ie-grid' },
-      h('div', { class: 'ie-col' },
-        h('div', { class: 'ie-head' }, 'Mənfəət hesabı'),
-        h('div', { class: 'small muted', style: 'margin-bottom:6px' }, 'Pulu köçmüş satışlar əsasında'),
-        h('div', { class: 'breakdown num' },
-          L(`Satış gəliri (${cur.paidCount} sifariş)`, cur.pRev, { sign: '+' }),
-          L('Birmarket tutulması', cur.deductions, { sign: '−' }),
-          L('Satılan malın alış dəyəri', cur.cost, { sign: '−' }),
-          L('Satışdan qazanc', cur.grossProfit, { cls: 'total', color: col(cur.grossProfit) }),
-          L('Xərclər', cur.expenses, { sign: '−' }),
-          cur.expByType.map(([t, v]) => L('· ' + t, v, { cls: 'sub', sign: '−' })),
-          L('Xalis mənfəət', cur.net, { cls: 'total big', color: col(cur.net) }))),
-      h('div', { class: 'ie-col' },
-        h('div', { class: 'ie-head' }, 'Pul axını'),
-        h('div', { class: 'small muted', style: 'margin-bottom:6px' }, 'Hesaba nə girdi, cibdən nə çıxdı'),
-        h('div', { class: 'breakdown num' },
-          L('Birmarket-dən daxil olan', cur.payout, { sign: '+', color: 'var(--ok)' }),
-          L('Mal alışına çıxan', cur.stockSpend, { sign: '−' }),
-          L('Xərclərə çıxan', cur.expenses, { sign: '−' }),
-          L('Pulun dəyişməsi', cashNet, { cls: 'total big', color: col(cashNet) })),
-        h('div', { class: 'small muted', style: 'margin-top:8px' }, 'Mal alışı xərc sayılmır: o pul anbara qoyulur. Mal satılanda onun alış dəyəri mənfəət hesabına düşür.'))
-    ));
+  // where each manat of revenue went: profit, goods cost, Birmarket, expenses
+  const parts = [
+    { k: 'profit', label: 'Xalis mənfəət', v: Math.max(0, cur.net), cls: 's1' },
+    { k: 'cost', label: 'Malın alış dəyəri', v: cur.cost, cls: 's2' },
+    { k: 'bm', label: 'Birmarket tutulması', v: cur.deductions, cls: 's3' },
+    { k: 'exp', label: 'Xərclər', v: cur.expenses, cls: 's4' }
+  ];
+  const whole = Math.max(cur.pRev, parts.reduce((t, x) => t + x.v, 0)) || 1;
+  const loss = cur.net < 0 ? -cur.net : 0;
+  const tip = h('div', { class: 'chart-tip hidden' });
+  const bar = h('div', { class: 'split-bar', role: 'img', 'aria-label': 'Gəlirin bölgüsü' },
+    parts.filter((x) => x.v > 0).map((x) => {
+      const seg = h('i', { class: x.cls, style: `flex-grow:${x.v}` });
+      const show = () => { tip.textContent = `${x.label}: ${money(x.v)} · ${pct(cur.pRev ? x.v / cur.pRev : null)}`; tip.style.left = (seg.offsetLeft + seg.offsetWidth / 2) + 'px'; tip.style.top = '0px'; tip.classList.remove('hidden'); };
+      seg.addEventListener('pointerenter', show); seg.addEventListener('pointerdown', show); seg.addEventListener('pointerleave', () => tip.classList.add('hidden'));
+      return seg;
+    }),
+    loss && cur.pRev ? h('b', { class: 'rev-mark', style: `left:${cur.pRev / whole * 100}%` }) : null);
+  const legend = h('div', { class: 'split-legend num' }, parts.map((x) => (x.k === 'profit' && loss) ? null :
+    h('div', { class: 'sl-row' }, h('i', { class: x.cls }), h('span', null, x.label), h('b', null, money(x.v)), h('em', null, pct(cur.pRev ? x.v / cur.pRev : null)))),
+    loss ? h('div', { class: 'sl-row loss' }, h('i', { class: 'lossdot' }), h('span', null, 'Ziyan (xərclər gəliri keçib)'), h('b', null, '−' + money(loss)), h('em', null, '')) : null);
+  const tabs = [['pl', 'Mənfəət hesabı'], ['cash', 'Pul axını']];
+  const which = S.ieTab || 'pl';
+  const body = which === 'pl'
+    ? h('div', { class: 'breakdown num' },
+      L(`Satış gəliri (${cur.paidCount} sifariş)`, cur.pRev, { sign: '+' }),
+      L('Birmarket tutulması', cur.deductions, { sign: '−' }),
+      L('Satılan malın alış dəyəri', cur.cost, { sign: '−' }),
+      L('Satışdan qazanc', cur.grossProfit, { cls: 'total', color: col(cur.grossProfit) }),
+      L('Xərclər', cur.expenses, { sign: '−' }),
+      cur.expByType.map(([t, v]) => L('· ' + t, v, { cls: 'sub', sign: '−' })),
+      L('Xalis mənfəət', cur.net, { cls: 'total big', color: col(cur.net) }))
+    : h('div', null, h('div', { class: 'breakdown num' },
+      L('Birmarket-dən daxil olan', cur.payout, { sign: '+', color: 'var(--ok)' }),
+      L('Mal alışına çıxan', cur.stockSpend, { sign: '−' }),
+      L('Xərclərə çıxan', cur.expenses, { sign: '−' }),
+      L('Pulun dəyişməsi', cashNet, { cls: 'total big', color: col(cashNet) })),
+      h('div', { class: 'small muted' }, 'Mal alışı xərc sayılmır: o pul anbara qoyulur. Mal satılanda onun alış dəyəri mənfəət hesabına düşür.'));
+  return h('div', { class: 'card ie' },
+    h('div', { class: 'section-title' }, 'Gəlir hara gedir', h('span', { class: 'small muted', style: 'font-weight:500' }, money(cur.pRev) + ' gəlir')),
+    cur.pRev || cur.expenses ? h('div', { class: 'split-wrap' }, bar, tip) : h('div', { class: 'empty' }, 'Bu dövrdə pulu köçmüş satış yoxdur.'),
+    cur.pRev || cur.expenses ? legend : null,
+    h('div', { class: 'seg seg-wide', style: 'margin:14px 0 10px' }, tabs.map(([id, l]) => h('button', { class: which === id ? 'active' : '', onclick: () => { S.ieTab = id; render(); } }, l))),
+    body);
 }
 // Per-product results for the period, from sales whose money has arrived. "Plan" is what the
 // product's current price, commission and package would give per sale, for comparison.
@@ -560,28 +581,24 @@ function productStats(cur) {
 function topProducts(cur) {
   const lowM = (S.settings?.low_margin ?? 15) / 100;
   const sortBy = S.marginSort || 'profit';
-  const rows = productStats(cur).sort((a, b) => sortBy === 'margin' ? (b.margin ?? -9) - (a.margin ?? -9) : b.profit - a.profit);
-  if (!rows.length) return h('div', { class: 'empty' }, 'Bu dövrdə pulu köçmüş satış yoxdur.');
+  const all = productStats(cur).sort((a, b) => sortBy === 'margin' ? (b.margin ?? -9) - (a.margin ?? -9) : b.profit - a.profit);
+  if (!all.length) return h('div', { class: 'empty' }, 'Bu dövrdə pulu köçmüş satış yoxdur.');
+  const rows = S.marginAll ? all : all.slice(0, 5);
   const tone = (m) => m == null ? 'muted' : m < 0 ? 'bad' : m < lowM ? 'warn' : 'ok';
-  const chips = h('div', { class: 'chips', style: 'margin-bottom:10px' },
-    [['profit', 'Qazanca görə'], ['margin', 'Marjaya görə']].map(([id, l]) =>
-      h('button', { class: 'chip' + (sortBy === id ? ' active' : ''), onclick: () => { S.marginSort = id; render(); } }, l)));
-  return h('div', null, chips, h('div', { class: 'list' }, rows.map((o) => {
-    const t = tone(o.margin);
-    const w = Math.max(0, Math.min(100, (o.margin || 0) * 100));
-    const planTxt = o.plan == null ? '' : ' · plan ' + pct(o.plan);
-    return h('button', { class: 'item pm-item', onclick: () => o.p.id && openProductDetail(o.p) },
-      productAvatar(o.p),
-      h('div', { class: 'item-main' },
-        h('div', { class: 'item-title' }, o.p.name || 'Silinmiş məhsul'),
-        h('div', { class: 'item-sub num' }, `${o.qty} ədəd · satış ${money(o.rev)} · 1 ədəddən ${money(o.perUnit)}`),
-        h('div', { class: 'pm-bar' }, h('i', { class: t, style: `width:${w}%` })),
-        h('div', { class: 'small muted num' }, 'Real marja ' + pct(o.margin) + planTxt)),
-      h('div', { class: 'item-right' },
-        h('div', { class: 'item-amount num', style: 'color:' + (o.profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, (o.profit >= 0 ? '+' : '') + money(o.profit)),
-        h('span', { class: 'pill pm-pill ' + t }, pct(o.margin))));
-  })),
-  h('div', { class: 'small muted', style: 'margin-top:8px' }, `Real marja = xalis qazanc ÷ satış gəliri (pulu köçmüş satışlar). Plan: məhsulun indiki qiyməti ilə gözlənilən marja. ${Math.round(lowM * 100)}%-dən aşağı sarı, ziyan qırmızı görünür.`));
+  return h('div', null,
+    h('div', { class: 'seg seg-wide', style: 'margin-bottom:6px' }, [['profit', 'Qazanca görə'], ['margin', 'Marjaya görə']].map(([id, l]) =>
+      h('button', { class: sortBy === id ? 'active' : '', onclick: () => { S.marginSort = id; render(); } }, l))),
+    h('div', { class: 'mrows' }, rows.map((o) => {
+      const t = tone(o.margin);
+      return h('button', { class: 'mrow', onclick: () => o.p.id && openProductDetail(o.p) },
+        productAvatar(o.p),
+        h('div', { class: 'mrow-main' },
+          h('div', { class: 'mrow-top' }, h('span', { class: 'mrow-name' }, o.p.name || 'Silinmiş məhsul'), h('b', { class: 'num', style: 'color:' + (o.profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, (o.profit >= 0 ? '+' : '') + money(o.profit))),
+          h('div', { class: 'pm-bar' }, h('i', { class: t, style: `width:${Math.max(0, Math.min(100, (o.margin || 0) * 100))}%` })),
+          h('div', { class: 'mrow-sub num' }, h('span', null, `${o.qty} əd. · ${money(o.rev)}`), h('span', null, h('span', { class: 'pill pm-pill ' + t }, pct(o.margin)), o.plan != null ? ' plan ' + pct(o.plan) : ''))));
+    })),
+    all.length > 5 ? h('button', { class: 'link small', style: 'margin-top:8px', onclick: () => { S.marginAll = !S.marginAll; render(); } }, S.marginAll ? 'Daha az göstər' : `Hamısını göstər (${all.length})`) : null,
+    h('div', { class: 'small muted', style: 'margin-top:8px' }, `Faiz: real marja (xalis qazanc ÷ satış). Plan: indiki qiymətlə gözlənilən. ${Math.round(lowM * 100)}%-dən aşağı sarı, ziyan qırmızı.`));
 }
 
 /* ---------- period report (PDF via print, Excel via CSV) ---------- */
@@ -714,37 +731,42 @@ function viewPanel() {
   const over = cur.overcharged;
   const ps = payoutSummary();
   const exp = expectedSummary();
-  return h('div', null,
-    topbar('Panel'),
+  const totalCosts = round2(cur.pRev - cur.net);
+  const heroStat = (k, v) => h('div', null, h('span', null, k), h('b', { class: 'num' }, v));
+  const hero = h('div', { class: 'kpi hero dash-hero' },
+    h('div', { class: 'label' }, 'Xalis mənfəət · ' + r.label, prev ? delta(cur.net, prev.net) : null),
+    h('div', { class: 'value num' }, money(cur.net)),
+    h('div', { class: 'hero-stats' }, heroStat('Gəlir', money(cur.pRev)), heroStat('Bütün xərclər', money(totalCosts)), heroStat('Marja', pct(cur.margin))));
+  const alert = (cls, text, onclick) => h('button', { class: 'alert-row ' + cls, onclick: onclick || null, disabled: onclick ? null : true }, h('span', { class: 'adot' }), h('span', { class: 'atext' }, text), onclick ? icon('chev') : null);
+  const alerts = [
+    ps.overdue.length ? alert('bad', `${ps.overdue.length} sifarişin pulu ${payoutDays()} iş günündə köçməyib (${money(ps.overdue.reduce((t, x) => t + x.c.payout, 0))})`, () => { S.orderFilter = 'awaiting'; go('orders'); }) : null,
+    over.length ? alert('warn', `Birmarket ${over.length} sifarişdə tarifdən artıq tutub (${money(over.reduce((t, s) => t + saleCalc(s).over, 0))})`) : null,
+    low.length ? alert('warn', `${low.length} məhsul bitib və ya azalır`, () => openLowStock(low)) : null
+  ].filter(Boolean);
+  const reportBtn = h('button', { class: 'btn sm', onclick: openReportSheet, title: 'Hesabat yüklə (PDF / Excel)' }, icon('doc'), 'Hesabat');
+  return h('div', { class: 'dash' },
+    topbar('Panel', reportBtn),
     installCard, seedCard,
     periodChips,
-    h('div', { class: 'kpis section', style: 'margin-top:12px' },
-      kpi('Xalis mənfəət · ' + r.label, money(cur.net), `Gəlir ${money(cur.pRev)} · bütün xərclər ${money(round2(cur.pRev - cur.net))} · marja ${pct(cur.margin)}`, { hero: true, delta: prev ? delta(cur.net, prev.net) : null })
-    ),
-    incomeExpenseCard(cur, r),
-    h('button', { class: 'btn block section report-btn', onclick: openReportSheet }, 'Hesabat yüklə · ' + r.label + ' (PDF / Excel)'),
-    h('div', { class: 'kpis section' },
-      kpi('Sifarişlər', money(cur.revenue), intf(cur.orders) + ' sifariş · ' + intf(cur.units) + ' ədəd (sifariş tarixinə görə)', { delta: prev ? delta(cur.revenue, prev.revenue) : null }),
-      kpi('Gözlənilən qazanc (təxmini)', money(exp.profit), exp.count ? `${exp.count} sifariş · köçəcək ≈ ${money(exp.payout)}` : 'Açıq sifariş yoxdur'),
-      kpi('Ödəniş gözlənilir (təxmini)', money(ps.amount), ps.count ? `${ps.count} sifariş · ` + (ps.overdue.length ? `${ps.overdue.length} gecikir` : (ps.next.pi.left <= 0 ? 'bu gün' : `yaxını ${ps.next.pi.left} iş günü`)) : 'Gözlənilən ödəniş yoxdur', { onclick: ps.count ? () => { S.orderFilter = 'awaiting'; S.orderMonth = 'all'; go('orders'); } : null }),
-      kpi('Qaytarılma / ləğv', intf(cur.returned) + ' sifariş', cur.allOrders ? pct(cur.returned / cur.allOrders) + ' bütün sifarişlərdən' : null),
-      kpi('Yoldadır', intf(cur.pendingCount) + ' sifariş', money(cur.pendingAmount), { onclick: () => { S.orderFilter = 'pending'; S.orderMonth = 'all'; go('orders'); } }),
-      kpi('Anbar', intf(stockUnits) + ' ədəd', 'Alış ' + money(stockCost) + ' · satış ' + money(stockValue)),
-      kpi('Bitən / azalan', intf(low.length) + ' məhsul', low.length ? 'Bax →' : 'Hamısı qaydasındadır', { onclick: low.length ? () => openLowStock(low) : null })
-    ),
-    ps.overdue.length ? h('div', { class: 'note bad section', role: 'button', style: 'cursor:pointer', onclick: () => { S.orderFilter = 'awaiting'; go('orders'); } }, `${ps.overdue.length} sifarişin pulu ${payoutDays()} iş günündə köçməyib (${money(ps.overdue.reduce((t, x) => t + x.c.payout, 0))}). Birmarket-lə yoxla →`) : null,
-    over.length ? h('div', { class: 'note warn section' }, `Birmarket ${over.length} sifarişdə tarifdən artıq tutub (cəmi ${money(over.reduce((t, s) => t + saleCalc(s).over, 0))}). Kabinetdə yoxla.`) : null,
-    h('div', { class: 'card section' },
-      h('div', { class: 'section-title' }, S.period === 'all' ? 'Aylıq satış' : 'Günlük satış'),
-      h('div', { class: 'legend' }, h('span', null, h('i', { style: 'background:var(--primary)' }), 'Çatdırılıb'), h('span', null, h('i', { style: 'background:var(--pending)' }), 'Yoldadır')),
-      salesChart(r)
-    ),
-    h('div', { class: 'card section' }, h('div', { class: 'section-title' }, 'Məhsullar üzrə qazanc və marja'), topProducts(cur)),
-    h('div', { class: 'card section' }, h('div', { class: 'section-title' }, 'Kateqoriyalar üzrə satış'), categoryBars(r)),
+    h('div', { class: 'dash-top' },
+      h('div', { class: 'dash-left' }, hero, incomeExpenseCard(cur, r)),
+      h('div', { class: 'dash-right' },
+        h('div', { class: 'kpis kpis-2' },
+          kpi('Sifarişlər', intf(cur.orders), money(cur.revenue) + (cur.returned ? ` · ${cur.returned} qaytarılıb` : ''), { delta: prev ? delta(cur.revenue, prev.revenue) : null, onclick: () => { S.orderFilter = 'all'; go('orders'); } }),
+          kpi('Yoldadır', intf(cur.pendingCount), money(cur.pendingAmount), { onclick: () => { S.orderFilter = 'pending'; S.orderMonth = 'all'; go('orders'); } }),
+          kpi('Gözlənilən köçürmə', money(exp.payout), exp.count ? `${exp.count} sifariş · qazanc ≈ ${money(exp.profit)}` : 'Açıq sifariş yoxdur', { onclick: ps.count ? () => { S.orderFilter = 'awaiting'; S.orderMonth = 'all'; go('orders'); } : null }),
+          kpi('Anbar (alış dəyəri)', money(stockCost), `${intf(stockUnits)} ədəd · satışda ${money(stockValue)}`, { onclick: () => go('products') })),
+        alerts.length ? h('div', { class: 'card alerts' }, alerts) : null,
+        h('div', { class: 'card' },
+          h('div', { class: 'section-title' }, S.period === 'all' ? 'Aylıq satış' : 'Günlük satış', h('span', { class: 'small muted', style: 'font-weight:500' }, money(cur.revenue))),
+          h('div', { class: 'legend' }, h('span', null, h('i', { style: 'background:var(--primary)' }), 'Çatdırılıb'), h('span', null, h('i', { style: 'background:var(--pending)' }), 'Yoldadır')),
+          salesChart(r)))),
+    h('div', { class: 'dash-two section' },
+      h('div', { class: 'card' }, h('div', { class: 'section-title' }, 'Məhsullar üzrə qazanc və marja'), topProducts(cur)),
+      h('div', { class: 'card' }, h('div', { class: 'section-title' }, 'Kateqoriyalar üzrə satış'), categoryBars(r))),
     h('div', { class: 'section' },
       h('div', { class: 'section-title' }, 'Son satışlar', h('button', { class: 'link small', onclick: () => go('orders') }, 'Hamısı')),
-      saleList(S.sales.slice(0, 5))
-    )
+      saleList(S.sales.slice(0, 5)))
   );
 }
 function monthOptions() {
@@ -775,7 +797,9 @@ function salesChart(r) {
     b.n = ss.length;
   }
   const max = Math.max(1, ...buckets.map((b) => b.del + b.pen));
-  const W = 600, H = 200, padL = 44, padB = 22, padT = 8;
+  // size the drawing to the card so axis text stays ~11px on a phone as on a computer
+  const vw = window.innerWidth || 600;
+  const W = Math.round(Math.max(300, Math.min(600, vw >= 900 ? (Math.min(vw - 240, 1024) - 120) / 2 : vw - 64))), H = Math.round(W * 0.42), padL = 34, padB = 22, padT = 8;
   const bw = (W - padL) / buckets.length;
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg'); svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', 'Satış qrafiki');
@@ -791,8 +815,8 @@ function salesChart(r) {
   const tip = h('div', { class: 'chart-tip hidden' });
   buckets.forEach((b, i) => {
     const x = padL + i * bw, w = Math.max(2, bw * 0.68), xo = x + (bw - w) / 2;
-    if (b.del) svg.append(mk('rect', { x: xo, width: w, y: y(b.del), height: y(0) - y(b.del), rx: 3, fill: 'var(--primary)' }));
-    if (b.pen) svg.append(mk('rect', { x: xo, width: w, y: y(b.del + b.pen), height: y(b.del) - y(b.del + b.pen), rx: 3, fill: 'var(--pending)' }));
+    if (b.del) svg.append(mk('rect', { x: xo, width: w, y: y(b.del), height: y(0) - y(b.del), rx: Math.min(3, w / 4), fill: 'var(--primary)' }));
+    if (b.pen) svg.append(mk('rect', { x: xo, width: w, y: y(b.del + b.pen), height: y(b.del) - y(b.del + b.pen), rx: Math.min(3, w / 4), fill: 'var(--pending)' }));
     if (i % every === 0) { const t = mk('text', { x: x + bw / 2, y: H - 6, 'text-anchor': 'middle', class: 'axis' }); t.textContent = b.label; svg.append(t); }
     const hit = mk('rect', { x, width: bw, y: 0, height: H - padB, fill: 'transparent' });
     const show = () => {
