@@ -357,7 +357,7 @@ function render() {
   const views = { panel: viewPanel, orders: viewOrders, products: viewProducts, expenses: viewExpenses, calc: viewCalc, settings: viewSettings, more: viewMore };
   if (S.view === 'settings' && !isOwner()) S.view = 'more';
   const content = (views[S.view] || viewPanel)();
-  const roleBadge = isOwner() ? null : h('div', { class: 'role-badge' }, icon('eye'), ROLE_LABEL[S.role] + ' · şərik hesabı');
+  const roleBadge = isOwner() ? null : h('div', { class: 'role-badge' }, icon('eye'), ROLE_LABEL[S.role]);
   const side = h('aside', { class: 'sidebar' },
     h('div', { class: 'brand' }, logoMark(), 'EloriaStore'),
     h('button', { class: 'side-btn side-sell', onclick: () => openSaleSheet() }, icon('plus'), 'Satış et'),
@@ -1222,13 +1222,13 @@ function membersCard() {
         h('div', { class: 'item-main' }, h('div', { class: 'item-title' }, m.email), h('div', { class: 'item-sub' }, ROLE_LABEL[m.role])),
         h('span', { class: 'pill ' + (m.role === 'editor' ? 'ok' : 'info') }, m.role === 'editor' ? 'Redaktə' : 'Baxış'))))
         : h('div', { class: 'small muted', style: 'margin-bottom:12px' }, 'Hələ heç kimə hesab açmamısan.'),
-      h('button', { class: 'btn primary block', onclick: () => openMemberSheet() }, icon('plus'), 'Şərikə hesab aç'));
+      h('button', { class: 'btn primary block', onclick: () => openMemberSheet() }, icon('plus'), 'Hesab aç'));
   };
   (S.members ? Promise.resolve() : loadMembers()).then(draw).catch((e) => box.replaceChildren(h('div', { class: 'note warn' }, errText(e))));
   if (S.members) draw();
   return h('div', { class: 'card section' },
     h('div', { class: 'section-title' }, 'İstifadəçilər'),
-    h('div', { class: 'small muted', style: 'margin-bottom:12px' }, 'Şərikin sənin mağazanı görür. “Baxış” icazəsində heç nəyi dəyişə bilməz; “Redaktə” versən, satış, məhsul və xərc əlavə edib dəyişə bilər. Ayarlar yalnız sənə görünür. Başqa heç kim özü hesab aça bilməz.'),
+    h('div', { class: 'small muted', style: 'margin-bottom:12px' }, 'Hesab açdığın adam sənin mağazanı görür. “Baxış” icazəsində heç nəyi dəyişə bilməz; “Redaktə” versən, satış, məhsul və xərc əlavə edib dəyişə bilər. Ayarlar yalnız sənə görünür. Başqa heç kim özü hesab aça bilməz.'),
     box);
 }
 function openMemberSheet(m) {
@@ -1242,7 +1242,7 @@ function openMemberSheet(m) {
   drawRole();
   let close;
   const busy = async (btn, fn, ok) => { btn.disabled = true; try { await fn(); toast(ok); close(); await loadMembers(); render(); } catch (e) { toast(errText(e)); btn.disabled = false; } };
-  close = openSheet(m ? 'Şərik hesabı' : 'Şərikə hesab aç', h('div', null,
+  close = openSheet(m ? 'Hesab' : 'Hesab aç', h('div', null,
     field('Email (gmail)', email),
     field(m ? 'Parolu dəyiş' : 'Parol', pass, m ? 'Boş saxlasan parol dəyişmir' : 'Bu parolu dostuna özün de'),
     field('İcazə', roleRow),
@@ -1267,7 +1267,7 @@ const TBL = { sales: 'Satış', products: 'Məhsul', expenses: 'Xərc', stock_pu
 function actorName(id) {
   if (!id || id === S.user.id) return 'Sən';
   const m = (S.members || []).find((x) => x.user_id === id);
-  return m ? m.email : 'Silinmiş şərik';
+  return m ? m.email : 'Silinmiş hesab';
 }
 function activityRow(a) {
   const [verb, cls] = ACT[a.action] || [a.action, 'info'];
