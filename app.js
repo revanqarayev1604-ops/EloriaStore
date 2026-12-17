@@ -109,7 +109,7 @@ function addDays(iso, n) { const d = parseISO(iso); d.setDate(d.getDate() + n); 
 function initials(name) { return (name || '?').replace(/[^\p{L}\p{N} ]/gu, '').split(' ').filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '#'; }
 function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2600); }
 function errText(e) {
-  const m = (e && (e.message || e.error_description)) || String(e);
+  const m = (e && (e.message || e.error_description || e.details || e.hint || e.code)) || (e && typeof e === 'object' ? 'Məlumat yüklənmədi. Bir az sonra yenidən yoxla.' : String(e));
   if (/Invalid login credentials/i.test(m)) return 'Email və ya parol yanlışdır.';
   if (/Email not confirmed/i.test(m)) return 'Email təsdiqlənməyib. Poçtundakı linkə bas.';
   if (/already registered/i.test(m)) return 'Bu email ilə artıq hesab var. Daxil ol.';
@@ -1848,45 +1848,49 @@ function viewSettings() {
       render();
     } finally { e.target.disabled = false; }
   };
+  const tab = S.setTab || 'general';
+  const tabs = [['general', 'Ümumi'], ['users', 'İstifadəçilər'], ['tariffs', 'Tariflər'], ['data', 'Məlumat']];
+  const catCard = h('div', { class: 'card section' },
+    h('div', { class: 'section-title' }, 'Kateqoriyalar'),
+    h('div', { class: 'small muted', style: 'margin:-4px 0 10px' }, 'Məhsul formasındakı kateqoriya siyahısı. Silmək üçün üstünə bas: məhsullar dəyişmir.'),
+    h('div', { class: 'chips', style: 'flex-wrap:wrap;margin-bottom:12px' }, S.categories.map((c) => h('button', { class: 'chip', title: 'Silmək üçün bas', onclick: () => confirmSheet('Kateqoriyanı sil?', `“${c.name}” siyahıdan silinəcək. Məhsullar dəyişməyəcək.`, 'Sil', async () => {
+      await run(async () => { const { error } = await sb.from('categories').delete().eq('id', c.id); if (error) throw error; S.categories = S.categories.filter((x) => x.id !== c.id); }, 'Silindi'); render();
+    }) }, c.name, ' ×'))),
+    h('div', { class: 'btn-row' }, newCat, h('button', { class: 'btn', style: 'flex:none', onclick: async () => {
+      const n = newCat.value.trim(); if (!n) return;
+      await run(async () => { const { data, error } = await sb.from('categories').insert({ name: n }).select().single(); if (error) throw error; S.categories.push(data); S.categories.sort((a, b) => a.name.localeCompare(b.name)); }, 'Əlavə edildi'); render();
+    } }, 'Əlavə et')));
+  const accountCard = h('div', { class: 'card section' },
+    h('div', { class: 'section-title' }, 'Hesab'),
+    h('div', { class: 'kv' }, h('span', { class: 'muted' }, 'Email'), h('span', null, S.user.email)),
+    h('div', { class: 'small muted', style: 'margin:10px 0 12px' }, 'Telefonda tətbiq kimi açmaq üçün: iPhone-da Safari → Paylaş → Ana ekrana əlavə et; Android-də brauzer menyusu → Ana ekrana əlavə et.'),
+    h('button', { class: 'btn danger block', onclick: async () => { await sb.auth.signOut({ scope: 'local' }); } }, 'Çıxış'));
+  const tariffCard = h('div', { class: 'card section' },
+    h('div', { class: 'section-title' }, 'Ödəniş faizləri (%)'),
+    h('div', { class: 'small muted', style: 'margin:-4px 0 10px' }, 'Birmarket ödəniş üsuluna görə satışdan bu faizi tutur.'),
+    h('div', { class: 'fee-grid' }, feeInputs.map(([k, i]) => field(k, i))),
+    h('div', { class: 'section-title', style: 'margin-top:18px' }, 'Çatdırılma haqqı (AZN)'),
+    h('div', { class: 'small muted', style: 'margin:-4px 0 8px' }, 'Sifariş məbləği “Başlanğıc”dan yuxarıdırsa, həmin sətir tətbiq olunur.'),
+    h('div', { style: 'overflow-x:auto' }, h('table', { class: 'tier-table' },
+      h('thead', null, h('tr', null, h('th', null, 'Başlanğıc'), PACKAGES.map((p) => h('th', null, p)))),
+      h('tbody', null, tierInputs.map((t) => h('tr', null, h('td', null, t.min), PACKAGES.map((p) => h('td', null, t[p]))))))),
+    h('div', { class: 'section-title', style: 'margin-top:18px' }, 'Hədlər'),
+    h('div', { class: 'row2' }, field('Aşağı marja həddi (%)', lowM, 'Bundan aşağı marja sarı görünür'), field('Ödəniş müddəti (iş günü)', payDays, 'Birmarket pulu neçə günə köçürür')),
+    h('button', { class: 'btn primary block', style: 'margin-top:6px', onclick: saveTariffs }, 'Tarifləri yadda saxla'));
+  const csvCard = h('div', { class: 'card section' },
+    h('div', { class: 'section-title' }, 'Məlumatları yüklə (Excel / CSV)'),
+    h('div', { class: 'small muted', style: 'margin:-4px 0 10px' }, 'Bütün qeydlər bir fayl kimi. Aylıq hesabat üçün Paneldəki “Hesabat” düyməsini işlət.'),
+    h('div', { class: 'btn-row', style: 'flex-wrap:wrap' },
+      h('button', { class: 'btn', onclick: () => exportCSV('satislar') }, 'Satışlar'),
+      h('button', { class: 'btn', onclick: () => exportCSV('mehsullar') }, 'Məhsullar'),
+      h('button', { class: 'btn', onclick: () => exportCSV('xercler') }, 'Xərclər')));
+  const content = tab === 'users' ? [membersCard(), activityCard()]
+    : tab === 'tariffs' ? [tariffCard]
+    : tab === 'data' ? [backupsCard(), csvCard]
+    : [themeCard(), catCard, accountCard];
   return h('div', null, topbar('Ayarlar'),
-    themeCard(),
-    membersCard(),
-    activityCard(),
-    backupsCard(),
-    h('div', { class: 'card section' },
-      h('div', { class: 'section-title' }, 'Ödəniş faizləri (%)'),
-      feeInputs.map(([k, i]) => h('div', { class: 'row2', style: 'align-items:center;margin-bottom:8px' }, h('span', null, k), i)),
-      h('div', { class: 'section-title', style: 'margin-top:16px' }, 'Çatdırılma haqqı (AZN)'),
-      h('div', { class: 'small muted', style: 'margin:-6px 0 8px' }, 'Sifariş məbləği “Başlanğıc”dan yuxarıdırsa, həmin sətir tətbiq olunur.'),
-      h('div', { style: 'overflow-x:auto' }, h('table', { class: 'tier-table' },
-        h('thead', null, h('tr', null, h('th', null, 'Başlanğıc'), PACKAGES.map((p) => h('th', null, p)))),
-        h('tbody', null, tierInputs.map((t) => h('tr', null, h('td', null, t.min), PACKAGES.map((p) => h('td', null, t[p]))))))),
-      h('div', { class: 'row2', style: 'margin-top:14px' }, field('Aşağı marja həddi (%)', lowM), field('Ödəniş müddəti (iş günü)', payDays)),
-      h('button', { class: 'btn primary block', onclick: saveTariffs }, 'Yadda saxla')
-    ),
-    h('div', { class: 'card section' },
-      h('div', { class: 'section-title' }, 'Kateqoriyalar'),
-      h('div', { class: 'chips', style: 'flex-wrap:wrap;margin-bottom:12px' }, S.categories.map((c) => h('button', { class: 'chip', title: 'Silmək üçün bas', onclick: () => confirmSheet('Kateqoriyanı sil?', `“${c.name}” siyahıdan silinəcək. Məhsullar dəyişməyəcək.`, 'Sil', async () => {
-        await run(async () => { const { error } = await sb.from('categories').delete().eq('id', c.id); if (error) throw error; S.categories = S.categories.filter((x) => x.id !== c.id); }, 'Silindi'); render();
-      }) }, c.name, ' ×'))),
-      h('div', { class: 'btn-row' }, newCat, h('button', { class: 'btn', style: 'flex:none', onclick: async () => {
-        const n = newCat.value.trim(); if (!n) return;
-        await run(async () => { const { data, error } = await sb.from('categories').insert({ name: n }).select().single(); if (error) throw error; S.categories.push(data); S.categories.sort((a, b) => a.name.localeCompare(b.name)); }, 'Əlavə edildi'); render();
-      } }, 'Əlavə et'))
-    ),
-    h('div', { class: 'card section' },
-      h('div', { class: 'section-title' }, 'Məlumatları yüklə (CSV)'),
-      h('div', { class: 'btn-row', style: 'flex-wrap:wrap' },
-        h('button', { class: 'btn', onclick: () => exportCSV('satislar') }, 'Satışlar'),
-        h('button', { class: 'btn', onclick: () => exportCSV('mehsullar') }, 'Məhsullar'),
-        h('button', { class: 'btn', onclick: () => exportCSV('xercler') }, 'Xərclər'))
-    ),
-    h('div', { class: 'card section' },
-      h('div', { class: 'kv' }, h('span', { class: 'muted' }, 'Hesab'), h('span', null, S.user.email)),
-      h('div', { class: 'small muted', style: 'margin:10px 0' }, 'Telefonda tətbiq kimi istifadə etmək üçün: brauzer menyusunda “Ana ekrana əlavə et” seç (iPhone-da Safari → Paylaş → Ana ekrana əlavə et).'),
-      h('button', { class: 'btn danger block', onclick: async () => { await sb.auth.signOut({ scope: 'local' }); } }, 'Çıxış')
-    )
-  );
+    h('div', { class: 'seg seg-wide set-tabs' }, tabs.map(([id, l]) => h('button', { class: tab === id ? 'active' : '', onclick: () => { S.setTab = id; render(); } }, l))),
+    content);
 }
 function exportCSV(kind) {
   const esc = (v) => { const s = v == null ? '' : String(v); return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };

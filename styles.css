@@ -507,3 +507,8 @@ button.ps-cell { cursor: pointer; }
 .pcards.cols-3 .pc-pills .pill { font-size: 10.5px; padding: 2px 5px; letter-spacing: -.01em; }
 .ps-cell.sel { background: var(--primary-soft); }
 .pcards.cols-3 .sale-card .pc-pills .pill:not(:first-child) { display: none; }
+.set-tabs { background: var(--card); box-shadow: var(--shadow); padding: 4px; }
+.set-tabs button { font-size: 13px; padding: 0 4px; }
+.fee-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; }
+@media (min-width: 760px) { .fee-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.fee-grid .field { margin-bottom: 10px; }
