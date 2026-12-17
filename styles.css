@@ -512,3 +512,8 @@ button.ps-cell { cursor: pointer; }
 .fee-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; }
 @media (min-width: 760px) { .fee-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .fee-grid .field { margin-bottom: 10px; }
+.calc-out { display: grid; gap: 12px; }
+@media (min-width: 900px) { .calc-out > div { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; } }
+.calc-res-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.calc-price { font-size: 28px; font-weight: 800; letter-spacing: -.01em; }
+.calc-res .pill { margin-top: 4px; }

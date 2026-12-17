@@ -1633,50 +1633,76 @@ function openExpenseForm(e) {
 
 /* ---------- Calculator ---------- */
 function viewCalc() {
-  const buy = h('input', { class: 'input', inputmode: 'decimal', placeholder: '0,00' });
-  const comm = h('input', { class: 'input', inputmode: 'decimal', value: '15' });
-  const picker = commissionPicker(null, (c) => { if (c) { comm.value = String(c.pct).replace('.', ','); calc(); } });
-  const pkg = select(PACKAGES, 'Paket');
-  const method = select(Object.keys(fees()), 'Bank kartı');
-  const margin = h('input', { class: 'input', inputmode: 'decimal', value: '30' });
+  const mode = S.calcMode || 'find';
+  const buy = h('input', { class: 'input', inputmode: 'decimal', placeholder: '0,00', value: S.calcBuy || '' });
+  const comm = h('input', { class: 'input', inputmode: 'decimal', value: S.calcComm || '15' });
+  const picker = commissionPicker(null, (c) => { if (c) { comm.value = String(c.pct).replace('.', ','); S.calcComm = comm.value; calc(); } });
+  const pkg = select(PACKAGES, S.calcPkg || 'Paket');
+  const method = select(Object.keys(fees()), S.calcMethod || 'Bank kartı');
+  const margin = h('input', { class: 'input', inputmode: 'decimal', value: S.calcMargin || '30' });
+  const priceIn = h('input', { class: 'input', inputmode: 'decimal', placeholder: '0,00', value: S.calcPrice || '' });
   const out = h('div');
+  const tone = (m) => marginTone(m);
+  // one price, fully broken down: what Birmarket keeps, what arrives, what is left
+  const resultCard = (title, P, b, c, f, extra) => {
+    const ded = estDeduction(P, c, method.value, pkg.value), arrive = round2(P - ded), profit = round2(arrive - b), m = arrive > 0 ? profit / arrive : null;
+    return h('div', { class: 'card calc-res' },
+      h('div', { class: 'calc-res-top' },
+        h('div', null, h('div', { class: 'small muted' }, title), h('div', { class: 'calc-price num' }, money(P))),
+        h('div', { style: 'text-align:right' }, h('div', { class: 'small muted' }, 'Xalis qazanc'), h('div', { class: 'num', style: 'font-size:20px;font-weight:800;color:' + (profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, money(profit)), h('span', { class: 'pill ' + tone(m) }, 'marja ' + pct(m)))),
+      h('div', { class: 'breakdown num', style: 'margin:12px 0 0' },
+        h('div', { class: 'line' }, h('span', null, 'Satış qiyməti'), h('span', null, money(P))),
+        h('div', { class: 'line sub' }, h('span', null, `Komissiya ${String(c).replace('.', ',')}%`), h('span', null, '−' + money(round2(P * c / 100)))),
+        h('div', { class: 'line sub' }, h('span', null, `Ödəniş haqqı ${String(f).replace('.', ',')}%`), h('span', null, '−' + money(round2(P * f / 100)))),
+        h('div', { class: 'line sub' }, h('span', null, `Logistika (${pkg.value})`), h('span', null, '−' + money(deliveryFee(P, pkg.value)))),
+        h('div', { class: 'line strong' }, h('span', null, 'Hesaba köçür'), h('span', null, money(arrive))),
+        h('div', { class: 'line' }, h('span', null, 'Alış qiyməti'), h('span', null, '−' + money(b))),
+        h('div', { class: 'line total' }, h('span', null, 'Xalis qazanc'), h('span', { style: 'color:' + (profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, money(profit)))),
+      extra || null);
+  };
   const calc = () => {
+    S.calcBuy = buy.value; S.calcComm = comm.value; S.calcMargin = margin.value; S.calcPrice = priceIn.value; S.calcPkg = pkg.value; S.calcMethod = method.value;
     const b = num(buy.value), c = num(comm.value) || 0, m = (num(margin.value) || 0) / 100;
     const f = fees()[method.value] ?? 1.5;
-    if (!(b > 0)) { out.replaceChildren(h('div', { class: 'card empty' }, 'Alış qiymətini yaz, tövsiyə olunan satış qiyməti burada görünəcək.')); return; }
-    const k = 1 - (c + f) / 100 - m;
-    if (k <= 0) { out.replaceChildren(h('div', { class: 'note bad' }, 'Bu marja ilə qiymət hesablamaq olmur: komissiya + marja 100%-dən çoxdur.')); return; }
+    if (!(b > 0)) { out.replaceChildren(h('div', { class: 'card empty' }, 'Alış qiymətini yaz, nəticə burada görünəcək.')); return; }
+    if (mode === 'check') {
+      const P = num(priceIn.value);
+      if (!(P > 0)) { out.replaceChildren(h('div', { class: 'card empty' }, 'Satmaq istədiyin qiyməti yaz.')); return; }
+      out.replaceChildren(resultCard('Bu qiymətə satsan', P, b, c, f));
+      return;
+    }
+    // margin is on the money that arrives: (P − deduction) − buy = m × (P − deduction)
+    if (m >= 1) { out.replaceChildren(h('div', { class: 'note bad' }, 'Marja 100%-dən az olmalıdır.')); return; }
+    const k = 1 - (c + f) / 100;
+    if (k <= 0) { out.replaceChildren(h('div', { class: 'note bad' }, 'Komissiya və ödəniş haqqı 100%-dən çoxdur.')); return; }
+    const need = b / (1 - m);
     const ts = tiers();
     let price = null;
     for (let i = 0; i < ts.length; i++) {
-      const p = (b + Number(ts[i][pkg.value] ?? 0)) / k;
+      const p = (need + Number(ts[i][pkg.value] ?? 0)) / k;
       const lo = Number(ts[i].min), hi = i + 1 < ts.length ? Number(ts[i + 1].min) : Infinity;
       if (p >= lo && p < hi) { price = p; break; }
     }
-    if (price == null) price = (b + deliveryFee(b / k, pkg.value)) / k;
+    if (price == null) price = (need + deliveryFee(need / k, pkg.value)) / k;
     price = Math.ceil(price * 100) / 100;
     const nice = Math.ceil(price) - 0.01 >= price ? Math.ceil(price) - 0.01 : Math.ceil(price) + 0.99;
-    const row = (p) => { const ded = estDeduction(p, c, method.value, pkg.value); const profit = round2(p - ded - b); return { ded, profit, margin: profit / p }; };
-    const r1 = row(price), r2 = row(nice);
     out.replaceChildren(
-      h('div', { class: 'kpi hero', style: 'margin-bottom:12px' }, h('div', { class: 'label' }, 'Tövsiyə olunan satış qiyməti'), h('div', { class: 'value num' }, money(price)), h('div', { class: 'sub num' }, 'Yuvarlaq: ' + money(nice) + ' · marja ' + pct(r2.margin))),
-      h('div', { class: 'breakdown num' },
-        h('div', { class: 'line' }, h('span', null, 'Satış qiyməti'), h('span', null, money(price))),
-        h('div', { class: 'line' }, h('span', null, `Komissiya ${String(c).replace('.', ',')}% + ödəniş ${String(f).replace('.', ',')}%`), h('span', null, '−' + money(price * (c + f) / 100))),
-        h('div', { class: 'line' }, h('span', null, 'Çatdırılma haqqı'), h('span', null, '−' + money(deliveryFee(price, pkg.value)))),
-        h('div', { class: 'line' }, h('span', null, 'Alış qiyməti'), h('span', null, '−' + money(b))),
-        h('div', { class: 'line total' }, h('span', null, 'Xalis qazanc · marja ' + pct(r1.margin)), h('span', null, money(r1.profit))))
-    );
+      resultCard(`${pct(m)} marja üçün minimum qiymət`, price, b, c, f),
+      nice !== price ? resultCard('Yuvarlaq qiymət (tövsiyə)', nice, b, c, f) : null);
   };
-  [buy, comm, margin].forEach((i) => i.addEventListener('input', calc)); [pkg, method].forEach((i) => i.addEventListener('change', calc));
+  [buy, comm, margin, priceIn].forEach((i) => i.addEventListener('input', calc)); [pkg, method].forEach((i) => i.addEventListener('change', calc));
   calc();
   return h('div', null, topbar('Qiymət kalkulyatoru'),
-    h('div', { class: 'card' },
-      h('div', { class: 'row2' }, field('Alış qiyməti (AZN)', buy), field('İstədiyin marja %', margin)),
+    h('div', { class: 'seg seg-wide set-tabs' }, [['find', 'Qiymət tap'], ['check', 'Qazancı yoxla']].map(([id, l]) =>
+      h('button', { class: mode === id ? 'active' : '', onclick: () => { S.calcMode = id; render(); } }, l))),
+    h('div', { class: 'card section' },
+      h('div', { class: 'row2' }, field('Alış qiyməti (AZN)', buy),
+        mode === 'find' ? field('İstədiyin marja %', margin) : field('Satış qiyməti (AZN)', priceIn)),
       field('Birmarket kateqoriyası', picker, 'Məhsulun növünü yaz və seç: komissiya özü yazılır'),
-      h('div', { class: 'row2' }, field('Komissiya %', comm), pkgField(pkg)),
-      field('Ödəniş üsulu', method)),
-    h('div', { class: 'section' }, out));
+      h('div', { class: 'row2' }, field('Komissiya %', comm), field('Ödəniş üsulu', method)),
+      pkgField(pkg),
+      h('div', { class: 'small muted' }, mode === 'find' ? 'Marja hesaba köçən pula görə hesablanır, Paneldəki kimi.' : 'Qiyməti yaz: Birmarket nə tutur, hesaba nə köçür və sənə nə qalır.')),
+    h('div', { class: 'section calc-out' }, out));
 }
 
 /* ---------- More / Settings ---------- */
