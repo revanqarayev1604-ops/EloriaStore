@@ -31,15 +31,23 @@ const S = {
 
 /* ---------- theme ---------- */
 const THEMES = [['auto', 'Avtomatik'], ['light', 'İşıqlı'], ['dark', 'Tünd']];
+const ACCENTS = [['indigo', 'İndiqo', '#4f46e5'], ['teal', 'Firuzəyi', '#0f766e']];
 function applyTheme(t = localStorage.getItem('theme') || 'auto') {
-  if (t === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', t);
+  const root = document.documentElement, accent = localStorage.getItem('accent') || 'indigo';
+  if (t === 'auto') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', t);
+  if (accent === 'indigo') root.removeAttribute('data-accent'); else root.setAttribute('data-accent', accent);
   const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
-  document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#0e0f14' : '#4f46e5');
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#0e0f14' : (ACCENTS.find((a) => a[0] === accent) || ACCENTS[0])[2]);
 }
 applyTheme();
 function themeCard() {
   const cur = localStorage.getItem('theme') || 'auto';
   return h('div', { class: 'card section' },
+    h('div', { class: 'section-title' }, 'Rəng'),
+    h('div', { class: 'theme-seg', role: 'group', 'aria-label': 'Rəng', style: 'margin-bottom:14px' }, ACCENTS.map(([id, l, col]) => {
+      const on = (localStorage.getItem('accent') || 'indigo') === id;
+      return h('button', { class: on ? 'active' : '', 'aria-pressed': String(on), onclick: () => { localStorage.setItem('accent', id); applyTheme(); render(); } }, h('span', { class: 'accent-dot', style: 'background:' + col }), l);
+    })),
     h('div', { class: 'section-title' }, 'Görünüş'),
     h('div', { class: 'theme-seg', role: 'group', 'aria-label': 'Görünüş' }, THEMES.map(([id, l]) =>
       h('button', { class: cur === id ? 'active' : '', 'aria-pressed': String(cur === id), onclick: () => { localStorage.setItem('theme', id); applyTheme(id); render(); } }, l))),
@@ -1506,6 +1514,7 @@ function viewSettings() {
     } finally { e.target.disabled = false; }
   };
   return h('div', null, topbar('Ayarlar'),
+    themeCard(),
     membersCard(),
     activityCard(),
     backupsCard(),

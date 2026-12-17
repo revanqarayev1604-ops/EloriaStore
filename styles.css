@@ -125,7 +125,7 @@ button { cursor: pointer; }
 .kpi .label { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
 .kpi .value { font-size: 22px; font-weight: 700; margin-top: 4px; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kpi .sub { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
-.kpi.hero { grid-column: 1 / -1; background: linear-gradient(135deg, #4f46e5, #7c3aed); color: #fff; }
+.kpi.hero { grid-column: 1 / -1; background: linear-gradient(135deg, var(--hero1, #4f46e5), var(--hero2, #7c3aed)); color: #fff; }
 .kpi.hero .label, .kpi.hero .sub { color: rgba(255, 255, 255, .8); }
 .kpi.hero .value { font-size: 30px; }
 .delta { font-size: 12px; font-weight: 600; padding: 1px 6px; border-radius: 999px; }
@@ -316,3 +316,16 @@ body.ro .bottom-nav { grid-template-columns: repeat(4, 1fr); }
 .theme-seg { display: flex; background: var(--bg); border-radius: 12px; padding: 3px; gap: 3px; }
 .theme-seg button { flex: 1; border: 0; background: transparent; padding: 9px 6px; border-radius: 9px; font: inherit; font-size: 14px; font-weight: 600; color: var(--muted); cursor: pointer; }
 .theme-seg button.active { background: var(--card); color: var(--fg); box-shadow: var(--shadow); }
+
+/* accent: firuzəyi (teal) */
+:root[data-accent=teal] { --primary: #0f766e; --primary-soft: #e3f3f1; --pending: #8fd3cb; --hero1: #115e59; --hero2: #0e7490; }
+@media (prefers-color-scheme: dark) {
+  :root[data-accent=teal]:not([data-theme=light]) { --primary: #2dd4bf; --primary-soft: #0f2f2c; --pending: #0f766e; }
+}
+:root[data-accent=teal][data-theme=dark] { --primary: #2dd4bf; --primary-soft: #0f2f2c; --pending: #0f766e; }
+:root[data-accent=teal] .btn.primary, :root[data-accent=teal] .fab, :root[data-accent=teal] .side-sell { color: #fff; }
+.accent-dot { width: 14px; height: 14px; border-radius: 50%; display: inline-block; vertical-align: -2px; margin-right: 6px; }
+@media (prefers-color-scheme: dark) {
+  :root[data-accent=teal]:not([data-theme=light]) .btn.primary, :root[data-accent=teal]:not([data-theme=light]) .fab, :root[data-accent=teal]:not([data-theme=light]) .side-sell { color: #042f2c; }
+}
+:root[data-accent=teal][data-theme=dark] .btn.primary, :root[data-accent=teal][data-theme=dark] .fab, :root[data-accent=teal][data-theme=dark] .side-sell { color: #042f2c; }
