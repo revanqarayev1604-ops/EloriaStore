@@ -1057,8 +1057,9 @@ function viewProducts() {
   const search = h('input', { class: 'input', type: 'search', placeholder: 'Məhsul və ya SKU axtar', value: S.productSearch });
   search.addEventListener('input', () => { S.productSearch = search.value; const pos = search.selectionStart; render(); const s2 = document.querySelector('.main input[type=search]'); if (s2) { s2.focus(); s2.setSelectionRange(pos, pos); } });
   return h('div', null,
-    topbar('Məhsullar', h('button', { class: 'btn primary sm', onclick: () => openProductForm() }, icon('plus'), 'Məhsul')),
+    topbar('Məhsullar'),
     h('div', { class: 'search-row' }, h('div', { class: 'search' }, icon('search'), search), viewToggle('productView')),
+    h('button', { class: 'btn primary block add-wide', onclick: () => openProductForm() }, icon('plus'), 'Yeni məhsul əlavə et'),
     h('div', { class: 'chips' },
       h('button', { class: 'chip' + (S.productCat === 'all' ? ' active' : ''), onclick: () => { S.productCat = 'all'; render(); } }, 'Hamısı'),
       outCount ? h('button', { class: 'chip chip-out' + (S.productCat === 'out' ? ' active' : ''), onclick: () => { S.productCat = 'out'; render(); } }, 'Bitənlər · ' + outCount) : null,
@@ -1248,10 +1249,11 @@ function viewExpenses() {
   const r = periodRange('month');
   const monthTotal = round2(S.expenses.filter((e) => inRange(e.date, r)).reduce((t, e) => t + e.amount, 0));
   return h('div', null,
-    topbar('Xərclər', h('button', { class: 'btn primary sm', onclick: () => openExpenseForm() }, icon('plus'), 'Xərc')),
+    topbar('Xərclər'),
     h('div', { class: 'kpis' }, h('div', { class: 'kpi' }, h('div', { class: 'label' }, 'Bu ay'), h('div', { class: 'value num' }, money(monthTotal))),
       h('div', { class: 'kpi' }, h('div', { class: 'label' }, 'Bütün dövr'), h('div', { class: 'value num' }, money(S.expenses.reduce((t, e) => t + e.amount, 0))))),
-    h('div', { class: 'search-row', style: 'justify-content:flex-end;margin-top:12px' }, viewToggle('expenseView')),
+    h('button', { class: 'btn primary block add-wide', style: 'margin-top:12px', onclick: () => openExpenseForm() }, icon('plus'), 'Yeni xərc əlavə et'),
+    h('div', { class: 'search-row', style: 'justify-content:flex-end' }, viewToggle('expenseView')),
     h('div', { class: 'section' }, S.expenses.length ? S.expenseView !== 'list' ? h('div', { class: 'pcards cols-' + S.expenseView }, S.expenses.map(expenseCard)) : h('div', { class: 'list' }, S.expenses.map((e) => h('button', { class: 'item', onclick: () => openExpenseForm(e) },
       h('div', { class: 'avatar' }, initials(e.type)),
       h('div', { class: 'item-main' }, h('div', { class: 'item-title' }, e.type), h('div', { class: 'item-sub' }, fmtDate(e.date) + (e.description ? ' · ' + e.description : ''))),
