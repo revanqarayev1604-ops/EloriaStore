@@ -448,3 +448,6 @@ body.ro .add-wide { display: none !important; }
 .dash .chart svg { max-height: 240px; }
 .breakdown .line.strong { font-weight: 700; border-top: 1px dashed var(--line); margin-top: 4px; padding-top: 6px; }
 .report tr.m td { color: #666; font-size: 10px; }
+.pill.direct { background: #ede9fe; color: #5b21b6; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) .pill.direct { background: #2e1065; color: #c4b5fd; } }
+:root[data-theme=dark] .pill.direct { background: #2e1065; color: #c4b5fd; }
