@@ -345,3 +345,38 @@ body.ro .bottom-nav { grid-template-columns: repeat(4, 1fr); }
 .add-wide { margin-bottom: 12px; gap: 8px; }
 body.ro .add-wide { display: none !important; }
 .btn .ico svg { width: 20px; height: 20px; display: block; }
+
+/* per-product margin */
+.pm-item .item-main { min-width: 0; }
+.pm-bar { height: 6px; border-radius: 3px; background: var(--line); margin: 6px 0 3px; overflow: hidden; }
+.pm-bar i { display: block; height: 100%; border-radius: 3px; background: var(--ok); }
+.pm-bar i.warn { background: var(--warn); } .pm-bar i.bad { background: var(--bad); } .pm-bar i.muted { background: var(--muted); }
+.pm-pill { margin-top: 4px; font-variant-numeric: tabular-nums; }
+.report-btn { margin-top: -4px; }
+
+/* printable report */
+#print-root { display: none; }
+@media print {
+  body.printing > *:not(#print-root) { display: none !important; }
+  body.printing { background: #fff !important; }
+  body.printing #print-root { display: block; }
+  @page { size: A4; margin: 14mm 12mm; }
+}
+.report { color: #111; font: 11px/1.45 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; background: #fff; }
+.report header { border-bottom: 3px solid #0f766e; padding-bottom: 8px; margin-bottom: 12px; }
+.report h1 { font-size: 18px; margin: 0; color: #0f766e; }
+.report .meta { color: #555; margin-top: 2px; }
+.report h2 { font-size: 13px; margin: 14px 0 6px; color: #0f766e; }
+.report .two { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.report table { width: 100%; border-collapse: collapse; }
+.report th { text-align: left; font-weight: 600; color: #555; border-bottom: 1px solid #ccc; padding: 4px 5px; }
+.report td { border-bottom: 1px solid #eee; padding: 3px 5px; }
+.report td.n, .report th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.report tr.b td, .report tfoot td { font-weight: 700; border-top: 1px solid #999; }
+.report tr.big td { font-size: 13px; }
+.report .kv td { border-bottom: 1px dotted #ddd; }
+.report .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 14px 0 4px; }
+.report .kpis div { border: 1px solid #ddd; border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; }
+.report .kpis span { color: #555; font-size: 10px; } .report .kpis b { font-size: 13px; }
+.report section { break-inside: avoid-page; }
+.report footer { margin-top: 16px; color: #666; font-size: 10px; border-top: 1px solid #ddd; padding-top: 6px; }

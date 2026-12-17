@@ -542,15 +542,130 @@ function incomeExpenseCard(cur, r) {
         h('div', { class: 'small muted', style: 'margin-top:8px' }, 'Mal alışı xərc sayılmır: o pul anbara qoyulur. Mal satılanda onun alış dəyəri mənfəət hesabına düşür.'))
     ));
 }
-function topProducts(cur) {
+// Per-product results for the period, from sales whose money has arrived. "Plan" is what the
+// product's current price, commission and package would give per sale, for comparison.
+function productStats(cur) {
   const m = new Map();
-  for (const s of cur.paidList) { const c = saleCalc(s); const k = s.product_id; const o = m.get(k) || { p: c.product, qty: 0, profit: 0, rev: 0 }; o.qty += s.qty; o.profit += c.profit; o.rev += c.revenue; m.set(k, o); }
-  const rows = [...m.values()].sort((a, b) => b.profit - a.profit).slice(0, 5);
+  for (const s of cur.paidList) {
+    const c = saleCalc(s); const o = m.get(s.product_id) || { p: c.product, qty: 0, rev: 0, ded: 0, cost: 0, profit: 0 };
+    o.qty += s.qty; o.rev += c.revenue; o.ded += c.ded; o.cost += c.cost; o.profit += c.profit; m.set(s.product_id, o);
+  }
+  return [...m.values()].map((o) => {
+    for (const k of ['rev', 'ded', 'cost', 'profit']) o[k] = round2(o[k]);
+    o.margin = o.rev ? o.profit / o.rev : null; o.perUnit = o.qty ? round2(o.profit / o.qty) : 0;
+    o.plan = o.p && o.p.id ? unitEconomics(o.p).margin : null;
+    return o;
+  });
+}
+function topProducts(cur) {
+  const lowM = (S.settings?.low_margin ?? 15) / 100;
+  const sortBy = S.marginSort || 'profit';
+  const rows = productStats(cur).sort((a, b) => sortBy === 'margin' ? (b.margin ?? -9) - (a.margin ?? -9) : b.profit - a.profit);
   if (!rows.length) return h('div', { class: 'empty' }, 'Bu dövrdə pulu köçmüş satış yoxdur.');
-  return h('div', { class: 'list' }, rows.map((o) => h('button', { class: 'item', onclick: () => o.p.id && openProductDetail(o.p) },
-    productAvatar(o.p),
-    h('div', { class: 'item-main' }, h('div', { class: 'item-title' }, o.p.name || 'Silinmiş məhsul'), h('div', { class: 'item-sub num' }, `${o.qty} ədəd · satış ${money(o.rev)}`)),
-    h('div', { class: 'item-right' }, h('div', { class: 'item-amount num', style: 'color:' + (o.profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, (o.profit >= 0 ? '+' : '') + money(round2(o.profit)))))));
+  const tone = (m) => m == null ? 'muted' : m < 0 ? 'bad' : m < lowM ? 'warn' : 'ok';
+  const chips = h('div', { class: 'chips', style: 'margin-bottom:10px' },
+    [['profit', 'Qazanca görə'], ['margin', 'Marjaya görə']].map(([id, l]) =>
+      h('button', { class: 'chip' + (sortBy === id ? ' active' : ''), onclick: () => { S.marginSort = id; render(); } }, l)));
+  return h('div', null, chips, h('div', { class: 'list' }, rows.map((o) => {
+    const t = tone(o.margin);
+    const w = Math.max(0, Math.min(100, (o.margin || 0) * 100));
+    const planTxt = o.plan == null ? '' : ' · plan ' + pct(o.plan);
+    return h('button', { class: 'item pm-item', onclick: () => o.p.id && openProductDetail(o.p) },
+      productAvatar(o.p),
+      h('div', { class: 'item-main' },
+        h('div', { class: 'item-title' }, o.p.name || 'Silinmiş məhsul'),
+        h('div', { class: 'item-sub num' }, `${o.qty} ədəd · satış ${money(o.rev)} · 1 ədəddən ${money(o.perUnit)}`),
+        h('div', { class: 'pm-bar' }, h('i', { class: t, style: `width:${w}%` })),
+        h('div', { class: 'small muted num' }, 'Real marja ' + pct(o.margin) + planTxt)),
+      h('div', { class: 'item-right' },
+        h('div', { class: 'item-amount num', style: 'color:' + (o.profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, (o.profit >= 0 ? '+' : '') + money(o.profit)),
+        h('span', { class: 'pill pm-pill ' + t }, pct(o.margin))));
+  })),
+  h('div', { class: 'small muted', style: 'margin-top:8px' }, `Real marja = xalis qazanc ÷ satış gəliri (pulu köçmüş satışlar). Plan: məhsulun indiki qiyməti ilə gözlənilən marja. ${Math.round(lowM * 100)}%-dən aşağı sarı, ziyan qırmızı görünür.`));
+}
+
+/* ---------- period report (PDF via print, Excel via CSV) ---------- */
+function reportData(r) {
+  const cur = summarize(r);
+  const open = S.sales.filter((s) => !VOID.includes(s.status) && !isPaid(s) && inRange(s.date, r));
+  return {
+    r, cur, products: productStats(cur).sort((a, b) => b.profit - a.profit),
+    paid: cur.paidList.slice().sort((a, b) => a.payout_date.localeCompare(b.payout_date)),
+    expenses: S.expenses.filter((e) => inRange(e.date, r)).sort((a, b) => a.date.localeCompare(b.date)),
+    open, cashNet: round2(cur.payout - cur.stockSpend - cur.expenses)
+  };
+}
+function openReportSheet() {
+  const r = periodRange();
+  const d = reportData(r);
+  openSheet('Hesabat · ' + r.label, h('div', null,
+    h('div', { class: 'breakdown num' },
+      h('div', { class: 'line' }, h('span', null, 'Pulu köçmüş satış'), h('span', null, d.cur.paidCount + ' sifariş')),
+      h('div', { class: 'line' }, h('span', null, 'Satış gəliri'), h('span', null, money(d.cur.pRev))),
+      h('div', { class: 'line' }, h('span', null, 'Xərclər'), h('span', null, money(d.cur.expenses))),
+      h('div', { class: 'line total' }, h('span', null, 'Xalis mənfəət'), h('span', { style: 'color:' + (d.cur.net >= 0 ? 'var(--ok)' : 'var(--bad)') }, money(d.cur.net)))),
+    h('div', { class: 'small muted', style: 'margin-bottom:12px' }, 'Dövrü Paneldəki düymələrlə dəyiş (Bu ay, Başqa ay…). Hesabata mənfəət hesabı, pul axını, məhsullar üzrə marja, satışlar, xərclər və gözlənilən sifarişlər daxildir.'),
+    h('button', { class: 'btn primary block', onclick: () => printReport(d) }, 'PDF kimi yadda saxla / çap et'),
+    h('button', { class: 'btn block', style: 'margin-top:8px', onclick: () => reportCSV(d) }, 'Excel üçün yüklə (CSV)'),
+    h('div', { class: 'small muted', style: 'margin-top:10px' }, 'PDF: açılan çap pəncərəsində "PDF kimi saxla" seç. iPhone-da: Paylaş → Çap et → şəkli iki barmaqla böyüt → Paylaş → Fayllarda saxla.')));
+}
+function reportHTML(d) {
+  const { cur, r } = d;
+  const tr = (cells, cls) => h('tr', cls ? { class: cls } : null, cells.map((c, i) => h(i ? 'td' : 'td', { class: typeof c === 'number' ? 'n' : null }, typeof c === 'number' ? money(c) : (c ?? ''))));
+  const table = (head, rows, foot) => {
+    const first = rows[0] ? [...rows[0].children] : [];
+    return h('table', null, h('thead', null, h('tr', null, head.map((x, i) => h('th', { class: first[i] && first[i].classList.contains('n') ? 'n' : null }, x)))), h('tbody', null, rows), foot ? h('tfoot', null, foot) : null);
+  };
+  const sec = (title, body) => h('section', null, h('h2', null, title), body);
+  const kv = (rows) => h('table', { class: 'kv' }, h('tbody', null, rows.map(([k, v, cls]) => h('tr', cls ? { class: cls } : null, h('td', null, k), h('td', { class: 'n' }, money(v))))));
+  const name = (S.settings && S.settings.store_name) || 'EloriaStore';
+  return h('div', { class: 'report' },
+    h('header', null, h('h1', null, name + ' — satış və mənfəət hesabatı'), h('div', { class: 'meta' }, `Dövr: ${r.label}${r.from !== '0000-01-01' ? ` (${fmtDate(r.from)} – ${fmtDate(r.to)})` : ''} · Hazırlanıb: ${fmtDate(localISO())}`)),
+    h('div', { class: 'two' },
+      sec('Mənfəət hesabı', kv([
+        [`Satış gəliri (${cur.paidCount} sifariş, pulu köçüb)`, cur.pRev], ['Birmarket tutulması', -cur.deductions], ['Satılan malın alış dəyəri', -cur.cost],
+        ['Satışdan qazanc', cur.grossProfit, 'b'], ...cur.expByType.map(([t, v]) => ['Xərc: ' + t, -v]), ['Xalis mənfəət', cur.net, 'b big']])),
+      sec('Pul axını', kv([['Birmarket-dən daxil olan', cur.payout], ['Mal alışına çıxan', -cur.stockSpend], ['Xərclərə çıxan', -cur.expenses], ['Pulun dəyişməsi', d.cashNet, 'b big']]))),
+    h('div', { class: 'kpis' }, [['Real marja', pct(cur.margin)], ['Sifarişlər (bu dövrdə verilən)', cur.orders + ' · ' + money(cur.revenue)], ['Qaytarılma / ləğv', String(cur.returned)], ['Gözlənilən köçürmə', d.open.length + ' · ' + money(round2(d.open.reduce((t, s) => t + saleCalc(s).payout, 0)))]].map(([k, v]) => h('div', null, h('span', null, k), h('b', null, v)))),
+    sec('Məhsullar üzrə qazanc və marja', d.products.length ? table(['Məhsul', 'Say', 'Satış', 'Tutulma', 'Alış dəyəri', 'Xalis qazanc', 'Real marja', 'Plan marja'],
+      d.products.map((o) => h('tr', null, h('td', null, (o.p.sku ? o.p.sku + ' · ' : '') + (o.p.name || 'Silinmiş')), h('td', { class: 'n' }, String(o.qty)), ...[o.rev, o.ded, o.cost, o.profit].map((v) => h('td', { class: 'n' }, money(v))), h('td', { class: 'n' }, pct(o.margin)), h('td', { class: 'n' }, pct(o.plan)))))
+      : h('p', null, 'Pulu köçmüş satış yoxdur.')),
+    sec('Pulu köçmüş satışlar', d.paid.length ? table(['Sifariş', 'Köçüb', 'Məhsul', 'Say', 'Satış', 'Tutulma', 'Köçən', 'Alış', 'Qazanc'],
+      d.paid.map((s) => { const c = saleCalc(s); return tr([fmtDate(s.date), fmtDate(s.payout_date), c.product.name || '', String(s.qty), c.revenue, c.ded, c.payout, c.cost, c.profit]); }),
+      tr(['Cəmi', '', '', '', cur.pRev, cur.deductions, cur.payout, cur.cost, cur.grossProfit], 'b')) : h('p', null, 'Yoxdur.')),
+    sec('Xərclər', d.expenses.length ? table(['Tarix', 'Növ', 'Təsvir', 'Məbləğ'], d.expenses.map((e) => tr([fmtDate(e.date), e.type, e.description || '', e.amount])), tr(['Cəmi', '', '', cur.expenses], 'b')) : h('p', null, 'Yoxdur.')),
+    d.open.length ? sec('Pulu hələ köçməyən sifarişlər (təxmini)', table(['Sifariş', 'Məhsul', 'Status', 'Satış', 'Köçəcək ≈', 'Qazanc ≈'],
+      d.open.map((s) => { const c = saleCalc(s); return tr([fmtDate(s.date), c.product.name || '', s.status, c.revenue, c.payout, c.profit]); }))) : null,
+    h('footer', null, 'Mənfəət yalnız pulu hesaba köçmüş satışlardan hesablanır (köçmə tarixinə görə). Mal alışı xərc deyil: mal satılanda onun alış dəyəri mənfəətdən çıxılır.'));
+}
+function printReport(d) {
+  const root = h('div', { id: 'print-root' }, reportHTML(d));
+  document.getElementById('print-root')?.remove();
+  document.body.append(root); document.body.classList.add('printing');
+  const done = () => { document.body.classList.remove('printing'); root.remove(); window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  const old = document.title; document.title = `EloriaStore-hesabat-${d.r.from === '0000-01-01' ? 'butun' : d.r.from.slice(0, 7)}`;
+  setTimeout(() => { window.print(); document.title = old; }, 50);
+}
+function reportCSV(d) {
+  const esc = (v) => { const s = v == null ? '' : String(v); return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const dec = (n) => n == null ? '' : String(round2(n)).replace('.', ',');
+  const pc = (m) => m == null ? '' : String(Math.round(m * 1000) / 10).replace('.', ',') + '%';
+  const { cur, r } = d;
+  const rows = [['EloriaStore — satış və mənfəət hesabatı'], ['Dövr', r.label], ['Hazırlanıb', fmtDate(localISO())], [],
+    ['MƏNFƏƏT HESABI'], ['Satış gəliri (' + cur.paidCount + ' sifariş)', dec(cur.pRev)], ['Birmarket tutulması', dec(-cur.deductions)], ['Satılan malın alış dəyəri', dec(-cur.cost)],
+    ['Satışdan qazanc', dec(cur.grossProfit)], ...cur.expByType.map(([t, v]) => ['Xərc: ' + t, dec(-v)]), ['Xalis mənfəət', dec(cur.net)], ['Real marja', pc(cur.margin)], [],
+    ['PUL AXINI'], ['Birmarket-dən daxil olan', dec(cur.payout)], ['Mal alışına çıxan', dec(-cur.stockSpend)], ['Xərclərə çıxan', dec(-cur.expenses)], ['Pulun dəyişməsi', dec(d.cashNet)], [],
+    ['MƏHSULLAR ÜZRƏ'], ['SKU', 'Məhsul', 'Say', 'Satış', 'Tutulma', 'Alış dəyəri', 'Xalis qazanc', 'Real marja', 'Plan marja'],
+    ...d.products.map((o) => [o.p.sku, o.p.name, o.qty, dec(o.rev), dec(o.ded), dec(o.cost), dec(o.profit), pc(o.margin), pc(o.plan)]), [],
+    ['PULU KÖÇMÜŞ SATIŞLAR'], ['Sifariş tarixi', 'Köçmə tarixi', 'Məhsul', 'Say', 'Satış', 'Tutulma', 'Köçən', 'Alış', 'Qazanc'],
+    ...d.paid.map((s) => { const c = saleCalc(s); return [fmtDate(s.date), fmtDate(s.payout_date), c.product.name, s.qty, dec(c.revenue), dec(c.ded), dec(c.payout), dec(c.cost), dec(c.profit)]; }), [],
+    ['XƏRCLƏR'], ['Tarix', 'Növ', 'Təsvir', 'Məbləğ'], ...d.expenses.map((e) => [fmtDate(e.date), e.type, e.description, dec(e.amount)]), [],
+    ['PULU HƏLƏ KÖÇMƏYƏN (TƏXMİNİ)'], ['Sifariş tarixi', 'Məhsul', 'Status', 'Satış', 'Köçəcək', 'Qazanc'],
+    ...d.open.map((s) => { const c = saleCalc(s); return [fmtDate(s.date), c.product.name, s.status, dec(c.revenue), dec(c.payout), dec(c.profit)]; })];
+  const csv = '\ufeff' + rows.map((x) => x.map(esc).join(';')).join('\n');
+  const a = h('a', { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })), download: `hesabat-${r.from === '0000-01-01' ? 'butun' : r.from.slice(0, 7)}.csv` });
+  document.body.append(a); a.click(); a.remove();
 }
 function payoutSummary() {
   const list = S.sales.filter(awaitingPayout).map((s) => ({ s, pi: payoutInfo(s), c: saleCalc(s) }));
@@ -607,6 +722,7 @@ function viewPanel() {
       kpi('Xalis mənfəət · ' + r.label, money(cur.net), `Gəlir ${money(cur.pRev)} · bütün xərclər ${money(round2(cur.pRev - cur.net))} · marja ${pct(cur.margin)}`, { hero: true, delta: prev ? delta(cur.net, prev.net) : null })
     ),
     incomeExpenseCard(cur, r),
+    h('button', { class: 'btn block section report-btn', onclick: openReportSheet }, 'Hesabat yüklə · ' + r.label + ' (PDF / Excel)'),
     h('div', { class: 'kpis section' },
       kpi('Sifarişlər', money(cur.revenue), intf(cur.orders) + ' sifariş · ' + intf(cur.units) + ' ədəd (sifariş tarixinə görə)', { delta: prev ? delta(cur.revenue, prev.revenue) : null }),
       kpi('Gözlənilən qazanc (təxmini)', money(exp.profit), exp.count ? `${exp.count} sifariş · köçəcək ≈ ${money(exp.payout)}` : 'Açıq sifariş yoxdur'),
@@ -623,7 +739,7 @@ function viewPanel() {
       h('div', { class: 'legend' }, h('span', null, h('i', { style: 'background:var(--primary)' }), 'Çatdırılıb'), h('span', null, h('i', { style: 'background:var(--pending)' }), 'Yoldadır')),
       salesChart(r)
     ),
-    h('div', { class: 'card section' }, h('div', { class: 'section-title' }, 'Ən çox qazandıran məhsullar'), topProducts(cur)),
+    h('div', { class: 'card section' }, h('div', { class: 'section-title' }, 'Məhsullar üzrə qazanc və marja'), topProducts(cur)),
     h('div', { class: 'card section' }, h('div', { class: 'section-title' }, 'Kateqoriyalar üzrə satış'), categoryBars(r)),
     h('div', { class: 'section' },
       h('div', { class: 'section-title' }, 'Son satışlar', h('button', { class: 'link small', onclick: () => go('orders') }, 'Hamısı')),
@@ -1569,7 +1685,7 @@ function viewSettings() {
   );
 }
 function exportCSV(kind) {
-  const esc = (v) => { const s = v == null ? '' : String(v); return /[",;\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const esc = (v) => { const s = v == null ? '' : String(v); return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   const dec = (n) => n == null ? '' : String(round2(n)).replace('.', ',');
   let rows;
   if (kind === 'satislar') rows = [['Tarix', 'SKU', 'Məhsul', 'Kateqoriya', 'Say', 'Qiymət', 'Satış', 'Ödəniş', 'Status', 'Tutulma', 'Hesaba köçən', 'Alış dəyəri', 'Xalis qazanc', 'Qeyd'],
