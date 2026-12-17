@@ -1212,7 +1212,8 @@ function openSaleSheet(existing, orderFrom) {
       h('div', { class: 'row2' }, field('Say', stepper), field('Qiymət (AZN)', priceInput)),
       warn,
       st.channel === 'direct' ? field('Ödəniş', methodSel) : h('div', { class: 'row2' }, field('Ödəniş', methodSel), field('Status', statusSel)),
-      h('div', { class: 'row2' }, field('Tarix', dateInput), field('Qeyd', noteInput)),
+      field('Tarix', dateInput),
+      field('Qeyd', noteInput),
       preview, saveBtn, moreBtn
     ].filter(Boolean));
     update();
@@ -1521,7 +1522,8 @@ function openExpenseForm(e) {
   let close;
   close = openSheet(e ? 'Xərci redaktə et' : 'Yeni xərc', h('div', null,
     h('div', { class: 'row2' }, field('Növ', h('div', null, type, newType)), field('Məbləğ (AZN)', amount)),
-    h('div', { class: 'row2' }, field('Tarix', date), field('Təsvir', desc)),
+    field('Tarix', date),
+    field('Təsvir', desc),
     h('button', { class: 'btn primary block', style: 'margin-bottom:10px', onclick: async (ev) => {
       const a = num(amount.value); if (!(a > 0)) return toast('Məbləği yaz');
       let tv = type.value;

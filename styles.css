@@ -465,3 +465,7 @@ body.ro .add-wide { display: none !important; }
 .exp-tools .chips { padding-bottom: 0; }
 .exp-group + .exp-group { margin-top: 16px; }
 .exp-gh { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 4px 8px; }
+/* iPhone draws date fields wider than their box: keep them inside */
+.row2 > * { min-width: 0; }
+input[type=date].input { -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; display: block; text-align: left; }
+input[type=date].input::-webkit-date-and-time-value { text-align: left; }
