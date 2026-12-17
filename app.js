@@ -19,12 +19,13 @@ const DEFAULT_TIERS = [
 ];
 
 /* ---------- state ---------- */
+const savedView = (k) => { const v = localStorage.getItem(k); return ['list', '2', '3'].includes(v) ? v : 'list'; };
 const S = {
   session: null, user: null, loading: true,
   settings: null, categories: [], products: [], sales: [], expenses: [],
   view: 'panel', period: 'month', customMonth: null,
   orderFilter: 'all', orderMonth: 'all', orderSearch: '',
-  productSearch: '', productCat: 'all', showArchived: false, productView: ['list', '2', '3'].includes(localStorage.getItem('productView')) ? localStorage.getItem('productView') : 'list',
+  productSearch: '', productCat: 'all', showArchived: false, productView: savedView('productView'), orderView: savedView('orderView'),
   installPrompt: null
 };
 
@@ -579,8 +580,26 @@ function categoryBars(r) {
 }
 
 /* ---------- Orders ---------- */
-function saleList(list) {
+function saleProfitEl(s, c, short) {
+  if (VOID.includes(s.status)) return null;
+  const v = (c.profit >= 0 ? '+' : '') + money(c.profit);
+  return isPaid(s) ? h('span', { class: 'small num', style: 'color:' + (c.profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, v)
+    : h('span', { class: 'small num muted', title: 'Təxmini — pul köçəndən sonra dəqiqləşəcək' }, '≈ ' + v);
+}
+function saleCard(s) {
+  const c = saleCalc(s), pi = payoutInfo(s);
+  return h('button', { class: 'pcard', onclick: () => openSaleDetail(s) },
+    cardPhoto(c.product),
+    h('div', { class: 'pcard-body' },
+      h('div', { class: 'pcard-title' }, c.product.name || 'Silinmiş məhsul'),
+      h('div', { class: 'item-sub num sale-date' }, fmtDate(s.date) + ' · ' + s.qty + ' əd.'),
+      h('div', { class: 'pcard-price' }, h('span', { class: 'item-amount num' }, money(c.revenue)), saleProfitEl(s, c)),
+      h('div', { style: 'margin-top:6px;display:flex;gap:6px;flex-wrap:wrap' }, statusPill(s.status), c.over > 0.1 ? h('span', { class: 'pill bad' }, 'Artıq tutulub') : null, pi ? h('span', { class: 'pill pay ' + pi.cls }, pi.text) : null))
+  );
+}
+function saleList(list, mode = 'list') {
   if (!list.length) return h('div', { class: 'card empty' }, h('b', null, 'Satış yoxdur'), 'Aşağıdakı + düyməsi ilə ilk satışını qeyd et.');
+  if (mode !== 'list') return h('div', { class: 'pcards cols-' + mode }, list.map(saleCard));
   return h('div', { class: 'list' }, list.map((s) => {
     const c = saleCalc(s);
     return h('button', { class: 'item', onclick: () => openSaleDetail(s) },
@@ -617,14 +636,14 @@ function viewOrders() {
   const total = round2(list.filter((s) => !VOID.includes(s.status)).reduce((t, s) => t + saleCalc(s).revenue, 0));
   return h('div', null,
     topbar('Sifarişlər', h('button', { class: 'btn primary sm', onclick: () => openSaleSheet() }, icon('plus'), 'Satış')),
-    h('div', { class: 'search' }, icon('search'), search),
+    h('div', { class: 'search-row' }, h('div', { class: 'search' }, icon('search'), search), viewToggle('orderView')),
     h('div', { class: 'chips' },
       [['all', 'Hamısı'], ['pending', 'Yolda'], ['awaiting', 'Ödəniş gözlənilir'], ['done', 'Çatdırılıb'], ['void', 'Qaytarılıb / ləğv']].map(([id, l]) =>
         h('button', { class: 'chip' + (S.orderFilter === id ? ' active' : ''), onclick: () => { S.orderFilter = id; render(); } }, l + ' · ' + counts[id])),
       select([['all', 'Bütün aylar'], ...monthOptions()], S.orderMonth, { class: 'chip', 'aria-label': 'Ay', onchange: (e) => { S.orderMonth = e.target.value; render(); } })
     ),
     h('div', { class: 'small muted section', style: 'margin:12px 0 8px' }, intf(list.length) + ' sifariş · ' + money(total)),
-    saleList(list)
+    saleList(list, S.orderView)
   );
 }
 // Ask how much Birmarket really transferred; store it as the actual deduction (revenue − payout).
@@ -837,13 +856,16 @@ function productItem(p) {
       h('div', { class: 'small num', style: 'color:' + (ue.profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, '+' + money(ue.profit) + ' / əd.'))
   );
 }
+function cardPhoto(p) {
+  const url = imageUrl(p && p.image_path), ini = initials(p && p.name);
+  const ph = h('div', { class: 'pcard-photo' + (url ? '' : ' noimg') }, url ? null : ini);
+  if (url) { const img = h('img', { src: url, alt: '', loading: 'lazy', decoding: 'async' }); img.addEventListener('error', () => { img.remove(); ph.classList.add('noimg'); ph.textContent = ini; }); ph.append(img); }
+  return ph;
+}
 function productCard(p) {
   const ss = stockStatus(p), stock = stockOf(p), ue = unitEconomics(p);
-  const url = imageUrl(p.image_path);
-  const ph = h('div', { class: 'pcard-photo' + (url ? '' : ' noimg') }, url ? null : initials(p.name));
-  if (url) { const img = h('img', { src: url, alt: '', loading: 'lazy', decoding: 'async' }); img.addEventListener('error', () => { img.remove(); ph.classList.add('noimg'); ph.textContent = initials(p.name); }); ph.append(img); }
   return h('button', { class: 'pcard', onclick: () => openProductDetail(p) },
-    ph,
+    cardPhoto(p),
     h('div', { class: 'pcard-body' },
       h('div', { class: 'pcard-title' }, p.name),
       h('div', { class: 'item-sub' }, p.sku + ' · ' + p.category),
@@ -853,11 +875,11 @@ function productCard(p) {
       h('div', { style: 'margin-top:6px;display:flex;gap:6px;flex-wrap:wrap' }, h('span', { class: 'pill ' + ss.cls }, ss.label === 'Normal' ? 'Stok: ' + stock : ss.label + (ss.label === 'Azalır' ? ': ' + stock : '')), p.archived ? h('span', { class: 'pill info' }, 'Arxivdə') : null))
   );
 }
-function viewToggle() {
-  const opts = [['list', 'vlist', 'Siyahı'], ['2', 'vgrid4', 'Sırada 2 məhsul'], ['3', 'vgrid6', 'Sırada 3 məhsul']];
+function viewToggle(key = 'productView') {
+  const opts = [['list', 'vlist', 'Siyahı'], ['2', 'vgrid4', 'Sırada 2'], ['3', 'vgrid6', 'Sırada 3']];
   return h('div', { class: 'seg', role: 'group', 'aria-label': 'Görünüş' }, opts.map(([id, ic, label]) =>
-    h('button', { class: S.productView === id ? 'active' : '', 'aria-pressed': String(S.productView === id), 'aria-label': label, title: label,
-      onclick: () => { S.productView = id; localStorage.setItem('productView', id); render(); } }, icon(ic))));
+    h('button', { class: S[key] === id ? 'active' : '', 'aria-pressed': String(S[key] === id), 'aria-label': label, title: label,
+      onclick: () => { S[key] = id; localStorage.setItem(key, id); render(); } }, icon(ic))));
 }
 function viewProducts() {
   const q = S.productSearch.trim().toLowerCase();
@@ -873,7 +895,7 @@ function viewProducts() {
   search.addEventListener('input', () => { S.productSearch = search.value; const pos = search.selectionStart; render(); const s2 = document.querySelector('.main input[type=search]'); if (s2) { s2.focus(); s2.setSelectionRange(pos, pos); } });
   return h('div', null,
     topbar('Məhsullar', h('button', { class: 'btn primary sm', onclick: () => openProductForm() }, icon('plus'), 'Məhsul')),
-    h('div', { class: 'search-row' }, h('div', { class: 'search' }, icon('search'), search), viewToggle()),
+    h('div', { class: 'search-row' }, h('div', { class: 'search' }, icon('search'), search), viewToggle('productView')),
     h('div', { class: 'chips' },
       h('button', { class: 'chip' + (S.productCat === 'all' ? ' active' : ''), onclick: () => { S.productCat = 'all'; render(); } }, 'Hamısı'),
       outCount ? h('button', { class: 'chip chip-out' + (S.productCat === 'out' ? ' active' : ''), onclick: () => { S.productCat = 'out'; render(); } }, 'Bitənlər · ' + outCount) : null,

@@ -263,3 +263,5 @@ button { cursor: pointer; }
 .pcards.cols-3 .pcard-price .small { display: none; }
 .pcards.cols-3 .pill { font-size: 11px; padding: 2px 6px; }
 .pcards.cols-3 .pcard-photo.noimg { font-size: 20px; }
+.pcards.cols-3 .pill.pay { display: none; }
+.pcards.cols-3 .item-sub.sale-date { display: block; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
