@@ -587,7 +587,7 @@ function viewPanel() {
   const ps = payoutSummary();
   const exp = expectedSummary();
   return h('div', null,
-    topbar('Panel', h('button', { class: 'btn primary sm', onclick: () => openSaleSheet() }, icon('plus'), 'Satış')),
+    topbar('Panel'),
     installCard, seedCard,
     periodChips,
     h('div', { class: 'kpis section', style: 'margin-top:12px' },
@@ -749,7 +749,7 @@ function viewOrders() {
   search.addEventListener('input', () => { S.orderSearch = search.value; const pos = search.selectionStart; render(); const s2 = document.querySelector('.main input[type=search]'); if (s2) { s2.focus(); s2.setSelectionRange(pos, pos); } });
   const total = round2(list.filter((s) => !VOID.includes(s.status)).reduce((t, s) => t + saleCalc(s).revenue, 0));
   return h('div', null,
-    topbar('Sifarişlər', h('button', { class: 'btn primary sm', onclick: () => openSaleSheet() }, icon('plus'), 'Satış')),
+    topbar('Sifarişlər'),
     h('div', { class: 'search-row' }, h('div', { class: 'search' }, icon('search'), search), viewToggle('orderView')),
     h('div', { class: 'chips' },
       [['all', 'Hamısı'], ['pending', 'Yolda'], ['awaiting', 'Ödəniş gözlənilir'], ['done', 'Çatdırılıb'], ['void', 'Qaytarılıb / ləğv']].map(([id, l]) =>
