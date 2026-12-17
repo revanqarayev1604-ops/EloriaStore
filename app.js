@@ -874,7 +874,7 @@ function saleProfitEl(s, c, short) {
 }
 function saleCard(s) {
   const c = saleCalc(s), pi = payoutInfo(s);
-  return h('button', { class: 'pcard prod-card', onclick: () => openSaleDetail(s) },
+  return h('button', { class: 'pcard prod-card sale-card', onclick: () => openSaleDetail(s) },
     cardPhoto(c.product),
     h('div', { class: 'pcard-body' },
       h('div', { class: 'pcard-title' }, c.product.name || 'Silinmiş məhsul'),

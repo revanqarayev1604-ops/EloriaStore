@@ -506,4 +506,4 @@ button.ps-cell { cursor: pointer; }
 .pcards.cols-3 .pc-pills { gap: 3px; }
 .pcards.cols-3 .pc-pills .pill { font-size: 10.5px; padding: 2px 5px; letter-spacing: -.01em; }
 .ps-cell.sel { background: var(--primary-soft); }
-.pcards.cols-3 .prod-card .pc-pills .pill:not(:first-child) { display: none; }
+.pcards.cols-3 .sale-card .pc-pills .pill:not(:first-child) { display: none; }
