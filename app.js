@@ -1357,7 +1357,7 @@ function viewMore() {
       : h('div', { class: 'card section' },
         h('div', { class: 'kv' }, h('span', { class: 'muted' }, 'Hesab'), h('span', null, S.user.email)),
         h('div', { class: 'kv' }, h('span', { class: 'muted' }, 'İcazə'), h('span', null, ROLE_LABEL[S.role])),
-        h('button', { class: 'btn danger block keep', style: 'margin-top:12px', onclick: async () => { await sb.auth.signOut(); } }, 'Çıxış')));
+        h('button', { class: 'btn danger block keep', style: 'margin-top:12px', onclick: async () => { await sb.auth.signOut({ scope: 'local' }); } }, 'Çıxış')));
 }
 async function adminCall(body) {
   const { data, error } = await sb.functions.invoke('admin-users', { body });
@@ -1551,7 +1551,7 @@ function viewSettings() {
     h('div', { class: 'card section' },
       h('div', { class: 'kv' }, h('span', { class: 'muted' }, 'Hesab'), h('span', null, S.user.email)),
       h('div', { class: 'small muted', style: 'margin:10px 0' }, 'Telefonda tətbiq kimi istifadə etmək üçün: brauzer menyusunda “Ana ekrana əlavə et” seç (iPhone-da Safari → Paylaş → Ana ekrana əlavə et).'),
-      h('button', { class: 'btn danger block', onclick: async () => { await sb.auth.signOut(); } }, 'Çıxış')
+      h('button', { class: 'btn danger block', onclick: async () => { await sb.auth.signOut({ scope: 'local' }); } }, 'Çıxış')
     )
   );
 }
@@ -1570,11 +1570,19 @@ function exportCSV(kind) {
 }
 
 /* ---------- boot ---------- */
+let booting = false;
+const isAuthError = (e) => /jwt|refresh token|session.*(not found|missing|expired)|not authenticated|401/i.test((e && (e.message || e.code || e.status)) + '');
 async function boot() {
+  if (booting) return;
+  booting = true;
+  try { await bootInner(); } finally { booting = false; }
+}
+async function bootInner() {
   const sess = sb.auth.getSession();
   // keep the opening screen (logo + name) up for a moment so it doesn't just flash
   await new Promise((r) => setTimeout(r, Math.max(0, 900 - performance.now())));
-  const { data } = await sess;
+  const { data, error: sErr } = await sess;
+  if (sErr && isAuthError(sErr)) { await sb.auth.signOut({ scope: 'local' }).catch(() => {}); renderAuth('login', 'Girişin vaxtı bitib. Yenidən daxil ol.'); return; }
   S.session = data.session; S.user = data.session?.user || null;
   if (!S.user) { renderAuth(); return; }
   try {
@@ -1585,6 +1593,7 @@ async function boot() {
     await loadAll();
     document.body.classList.toggle('ro', !canEdit());
   } catch (e) {
+    if (isAuthError(e)) { S.user = null; await sb.auth.signOut({ scope: 'local' }).catch(() => {}); renderAuth('login', 'Girişin vaxtı bitib. Yenidən daxil ol.'); return; }
     $app.replaceChildren(h('div', { class: 'auth' }, h('div', { class: 'auth-card' }, h('h1', null, 'Yüklənmədi'), h('p', { class: 'muted' }, errText(e)), h('button', { class: 'btn primary block', onclick: boot }, 'Yenidən cəhd et'))));
     return;
   }
@@ -1596,7 +1605,7 @@ let recovering = false;
 sb.auth.onAuthStateChange((event, session) => {
   if (event === 'PASSWORD_RECOVERY') { recovering = true; renderNewPassword(); return; }
   if (recovering) return;
-  if (event === 'SIGNED_IN' && !S.user) boot();
+  if (event === 'SIGNED_IN' && !S.user && !booting) boot();
   if (event === 'SIGNED_OUT') { S.user = null; S.role = null; S.stockPurchases = []; S.storeId = null; S.members = null; document.body.classList.remove('ro'); S.products = []; S.sales = []; S.expenses = []; $sheet.replaceChildren(); renderAuth(); }
   if (session) S.session = session;
 });
