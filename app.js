@@ -1463,20 +1463,52 @@ function expenseCard(e) {
   );
 }
 function viewExpenses() {
-  const r = periodRange('month');
-  const monthTotal = round2(S.expenses.filter((e) => inRange(e.date, r)).reduce((t, e) => t + e.amount, 0));
+  const cur = periodRange('month'), prevR = cur.prev;
+  const tot = (list) => round2(list.reduce((t, e) => t + e.amount, 0));
+  const monthTotal = tot(S.expenses.filter((e) => inRange(e.date, cur)));
+  const prevTotal = tot(S.expenses.filter((e) => inRange(e.date, prevR)));
+  const allTotal = tot(S.expenses);
+  const per = S.expPeriod || 'all';
+  const range = per === 'month' ? cur : per === 'prev' ? { ...prevR, label: MONTHS[Number(prevR.from.slice(5, 7)) - 1] + ' ' + prevR.from.slice(0, 4) } : periodRange('all');
+  const inPer = S.expenses.filter((e) => inRange(e.date, range));
+  const byType = [...inPer.reduce((m, e) => m.set(e.type, round2((m.get(e.type) || 0) + e.amount)), new Map())].sort((x, y) => y[1] - x[1]);
+  if (S.expType && !byType.some(([t]) => t === S.expType)) S.expType = null;
+  const list = inPer.filter((e) => !S.expType || e.type === S.expType);
+  const perTotal = tot(inPer);
+  const summary = h('div', { class: 'card exp-sum' },
+    h('div', { class: 'exp-sum-top' },
+      h('div', null, h('div', { class: 'small muted' }, 'Bu ay · ' + cur.label), h('div', { class: 'exp-big num' }, money(monthTotal)),
+        prevTotal || monthTotal ? h('div', { class: 'small muted', style: 'margin-top:2px' }, 'Keçən ay ' + money(prevTotal), ' ', delta(monthTotal, prevTotal) && prevTotal ? h('span', { class: 'delta ' + (monthTotal <= prevTotal ? 'up' : 'down') }, (monthTotal >= prevTotal ? '↑ ' : '↓ ') + pct(Math.abs(monthTotal - prevTotal) / prevTotal)) : null) : null),
+      h('div', { class: 'exp-all' }, h('div', { class: 'small muted' }, 'Bütün dövr'), h('div', { class: 'num', style: 'font-weight:700;font-size:17px' }, money(allTotal)), h('div', { class: 'small muted' }, S.expenses.length + ' xərc'))),
+    byType.length ? h('div', { class: 'exp-types' },
+      h('div', { class: 'small muted', style: 'font-weight:600;margin-bottom:4px' }, 'Növlər üzrə · ' + range.label),
+      byType.map(([t, v]) => h('button', { class: 'hbar exp-hbar' + (S.expType === t ? ' on' : ''), onclick: () => { S.expType = S.expType === t ? null : t; render(); } },
+        h('div', { style: 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left' }, t),
+        h('div', { class: 'track' }, h('div', { class: 'fill', style: `width:${Math.max(2, v / (byType[0][1] || 1) * 100)}%` })),
+        h('div', { class: 'num' }, money(v), h('span', { class: 'muted', style: 'font-size:11.5px;margin-left:6px' }, pct(perTotal ? v / perTotal : null)))))) : null);
+  const chips = h('div', { class: 'chips' },
+    [['month', 'Bu ay'], ['prev', 'Keçən ay'], ['all', 'Bütün dövr']].map(([id, l]) => h('button', { class: 'chip' + (per === id ? ' active' : ''), onclick: () => { S.expPeriod = id; render(); } }, l)),
+    S.expType ? h('button', { class: 'chip active', onclick: () => { S.expType = null; render(); } }, S.expType + ' ✕') : null);
+  const row = (e) => h('button', { class: 'item', onclick: () => openExpenseForm(e) },
+    h('div', { class: 'avatar' }, initials(e.type)),
+    h('div', { class: 'item-main' }, h('div', { class: 'item-title' }, e.type), h('div', { class: 'item-sub' }, fmtDate(e.date) + (e.description ? ' · ' + e.description : ''))),
+    h('div', { class: 'item-right' }, h('div', { class: 'item-amount num' }, '−' + money(e.amount))));
+  let body;
+  if (!S.expenses.length) body = h('div', { class: 'card empty' }, h('b', null, 'Xərc yoxdur'), 'Reklam, qablaşdırma kimi xərcləri əlavə et ki, xalis mənfəət düz hesablansın.');
+  else if (!list.length) body = h('div', { class: 'card empty' }, 'Bu dövrdə xərc yoxdur.');
+  else if (S.expenseView !== 'list') body = h('div', { class: 'pcards cols-' + S.expenseView }, list.map(expenseCard));
+  else {
+    const groups = [...list.reduce((m, e) => { const k = e.date.slice(0, 7); if (!m.has(k)) m.set(k, []); m.get(k).push(e); return m; }, new Map())];
+    body = h('div', null, groups.map(([k, es]) => h('div', { class: 'exp-group' },
+      h('div', { class: 'exp-gh' }, h('span', null, MONTHS[Number(k.slice(5)) - 1] + ' ' + k.slice(0, 4)), h('span', { class: 'num' }, es.length + ' xərc · −' + money(tot(es)))),
+      h('div', { class: 'list' }, es.map(row)))));
+  }
   return h('div', null,
-    topbar('Xərclər'),
-    h('div', { class: 'kpis' }, h('div', { class: 'kpi' }, h('div', { class: 'label' }, 'Bu ay'), h('div', { class: 'value num' }, money(monthTotal))),
-      h('div', { class: 'kpi' }, h('div', { class: 'label' }, 'Bütün dövr'), h('div', { class: 'value num' }, money(S.expenses.reduce((t, e) => t + e.amount, 0))))),
+    topbar('Xərclər', viewToggle('expenseView')),
+    summary,
     h('button', { class: 'btn primary block add-wide', style: 'margin-top:12px', onclick: () => openExpenseForm() }, icon('plus'), 'Yeni xərc əlavə et'),
-    h('div', { class: 'search-row', style: 'justify-content:flex-end' }, viewToggle('expenseView')),
-    h('div', { class: 'section' }, S.expenses.length ? S.expenseView !== 'list' ? h('div', { class: 'pcards cols-' + S.expenseView }, S.expenses.map(expenseCard)) : h('div', { class: 'list' }, S.expenses.map((e) => h('button', { class: 'item', onclick: () => openExpenseForm(e) },
-      h('div', { class: 'avatar' }, initials(e.type)),
-      h('div', { class: 'item-main' }, h('div', { class: 'item-title' }, e.type), h('div', { class: 'item-sub' }, fmtDate(e.date) + (e.description ? ' · ' + e.description : ''))),
-      h('div', { class: 'item-right' }, h('div', { class: 'item-amount num' }, '−' + money(e.amount))))))
-      : h('div', { class: 'card empty' }, h('b', null, 'Xərc yoxdur'), 'Reklam, qablaşdırma kimi xərcləri əlavə et ki, xalis mənfəət düz hesablansın.'))
-  );
+    h('div', { class: 'exp-tools' }, chips),
+    h('div', { class: 'section', style: 'margin-top:12px' }, body));
 }
 function openExpenseForm(e) {
   const types = [...new Set([...EXPENSE_TYPES, ...S.expenses.map((x) => x.type).filter(Boolean)])];
