@@ -469,13 +469,15 @@ body.ro .add-wide { display: none !important; }
 .alert-row.bad .adot { background: var(--bad); } .alert-row.warn .adot { background: var(--warn); }
 
 /* compact product rows */
-.mrows { display: grid; }
+.mrows { display: grid; grid-template-columns: minmax(0, 1fr); }
 .mrow { display: flex; gap: 12px; align-items: center; border: 0; background: none; padding: 10px 0; text-align: left; width: 100%; color: var(--fg); }
 .mrow + .mrow { border-top: 1px solid var(--line); }
 .mrow .avatar { width: 36px; height: 36px; border-radius: 10px; font-size: 12.5px; }
 .mrow-main { flex: 1; min-width: 0; }
-.mrow-top { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
-.mrow-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mrow-top { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; min-width: 0; }
+.mrow-top b { flex: none; }
+.mrow-sub > span:last-child { flex: none; }
+.mrow-name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mrow-sub { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); align-items: center; }
 .mrow .pm-bar { margin: 6px 0 4px; }
 .mrow .pm-pill { margin: 0 4px 0 0; }
