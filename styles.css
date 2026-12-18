@@ -586,3 +586,34 @@ button.ps-cell { cursor: pointer; }
   .dash-recent .list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .dash-recent .list > * { min-width: 0; }
 }
+
+/* ---------- Kassa ---------- */
+.cash-card { display: block; width: 100%; text-align: left; color: inherit; font: inherit; border: 0; cursor: pointer; }
+.cash-title { display: inline-flex; align-items: center; gap: 8px; }
+.cash-title svg { width: 20px; height: 20px; color: var(--primary); }
+.cash-cells { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.cash-cell { background: var(--bg); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cash-cell span { font-size: 12px; color: var(--muted); }
+.cash-cell b { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cash-cell.total { background: var(--primary-soft); } .cash-cell.total b { color: var(--primary); }
+.cash-cell b.neg { color: var(--bad); }
+.cash-hero .value { font-size: 34px; }
+.cash-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cash-acts .btn { font-weight: 600; }
+.cash-month { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.cash-month > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cash-month b { font-size: 16px; white-space: nowrap; }
+.cash-hist { padding: 4px 0; }
+.cash-day + .cash-day { border-top: 1px solid var(--line); }
+.cash-dh { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; padding: 10px 16px 2px; }
+.cash-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 16px; background: none; border: 0; text-align: left; color: inherit; font: inherit; }
+button.cash-row { cursor: pointer; } button.cash-row:active { background: var(--bg); }
+.cash-row .item-main { flex: 1; min-width: 0; }
+.cash-row .item-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cash-row-t { font-weight: 600; font-size: 14.5px; }
+.cash-amt { white-space: nowrap; font-size: 15px; }
+.cash-amt.pos { color: var(--ok); } .cash-amt.neg { color: var(--fg); }
+.cash-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--muted); }
+.cash-dot.ok { background: var(--ok); } .cash-dot.bad { background: var(--bad); } .cash-dot.warn { background: var(--warn); }
+.cash-dot.info { background: var(--primary); } .cash-dot.direct { background: #7c3aed; } .cash-dot.muted { background: var(--line); border: 1.5px solid var(--muted); }
+@media (min-width: 900px) { .cash-acts { grid-template-columns: repeat(4, 1fr); } button.cash-row:hover { background: var(--bg); } }

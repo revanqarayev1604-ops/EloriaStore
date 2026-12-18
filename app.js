@@ -130,6 +130,7 @@ const ICONS = {
   more: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
   wallet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7H5a2 2 0 0 1 0-4h13v4"/><path d="M3 5v14a2 2 0 0 0 2 2h15V7"/><circle cx="16" cy="14" r="1.5"/></svg>',
+  cash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg>',
   calc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8M8 11h.01M12 11h.01M16 11h.01M8 15h.01M12 15h.01M16 15h.01M8 19h8"/></svg>',
   gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
   close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
@@ -352,15 +353,17 @@ function commissionPicker(current, onPick) {
 
 /* ---------- data ---------- */
 async function loadAll() {
-  const [st, cats, prods, sales, exps, sps] = await Promise.all([
+  const [st, cats, prods, sales, exps, sps, cms] = await Promise.all([
     sb.from('settings').select('*').maybeSingle(),
     sb.from('categories').select('*').order('name'),
     sb.from('products').select('*').order('sku'),
     sb.from('sales').select('*').order('date', { ascending: false }).order('created_at', { ascending: false }),
     sb.from('expenses').select('*').order('date', { ascending: false }).order('created_at', { ascending: false }),
-    sb.from('stock_purchases').select('*').order('date', { ascending: false })
+    sb.from('stock_purchases').select('*').order('date', { ascending: false }),
+    sb.from('cash_moves').select('*').order('date', { ascending: false }).order('created_at', { ascending: false })
   ]);
-  for (const r of [st, cats, prods, sales, exps, sps]) if (r.error) throw r.error;
+  for (const r of [st, cats, prods, sales, exps, sps, cms]) if (r.error) throw r.error;
+  S.cashMoves = cms.data.map((m) => ({ ...m, amount: Number(m.amount) }));
   S.stockPurchases = sps.data.map((x) => ({ ...x, unit_cost: Number(x.unit_cost) || 0 }));
   S.settings = st.data;
   S.categories = cats.data;
@@ -443,6 +446,7 @@ const NAV = [
   { id: 'panel', label: 'Panel', icon: 'home' },
   { id: 'orders', label: 'Sifarişlər', icon: 'orders' },
   { id: 'products', label: 'Məhsullar', icon: 'box' },
+  { id: 'cash', label: 'Kassa', icon: 'cash' },
   { id: 'expenses', label: 'Xərclər', icon: 'wallet' },
   { id: 'calc', label: 'Kalkulyator', icon: 'calc' },
   { id: 'settings', label: 'Ayarlar', icon: 'gear' }
@@ -450,7 +454,7 @@ const NAV = [
 function go(view) { S.view = view; location.hash = view; render(); window.scrollTo(0, 0); }
 function render() {
   if (!S.user) return;
-  const views = { panel: viewPanel, orders: viewOrders, products: viewProducts, expenses: viewExpenses, calc: viewCalc, settings: viewSettings, more: viewMore };
+  const views = { panel: viewPanel, orders: viewOrders, products: viewProducts, expenses: viewExpenses, cash: viewCash, calc: viewCalc, settings: viewSettings, more: viewMore };
   if (S.view === 'settings' && !isOwner()) S.view = 'more';
   const content = (views[S.view] || viewPanel)();
   const roleBadge = isOwner() ? null : h('div', { class: 'role-badge' }, icon('eye'), ROLE_LABEL[S.role]);
@@ -463,7 +467,7 @@ function render() {
         'Görünüş: ' + Object.fromEntries(THEMES)[localStorage.getItem('theme') || 'auto']),
       S.user.email)
   );
-  const moreActive = ['expenses', 'calc', 'settings', 'more'].includes(S.view);
+  const moreActive = ['expenses', 'cash', 'calc', 'settings', 'more'].includes(S.view);
   const bottom = h('nav', { class: 'bottom-nav', 'aria-label': 'Əsas menyu' },
     h('button', { class: 'nav-btn' + (S.view === 'panel' ? ' active' : ''), onclick: () => go('panel') }, icon('home'), 'Panel'),
     h('button', { class: 'nav-btn' + (S.view === 'orders' ? ' active' : ''), onclick: () => go('orders') }, icon('orders'), 'Sifarişlər'),
@@ -843,6 +847,7 @@ function viewPanel() {
     h('div', { class: 'dash-grid' },
       h('div', { class: 'dash-col' },
         h('div', { class: 'o1' }, hero),
+        h('div', { class: 'o1' }, cashCard()),
         h('div', { class: 'o4' }, incomeExpenseCard(cur, r)),
         h('div', { class: 'card o5' },
           h('div', { class: 'section-title' }, S.period === 'all' ? 'Aylıq satış' : 'Günlük satış', h('span', { class: 'small muted', style: 'font-weight:500' }, money(cur.revenue))),
@@ -1479,11 +1484,12 @@ function openRestock(p) {
   const cost = h('input', { class: 'input', inputmode: 'decimal', value: String(p.purchase_price).replace('.', ',') });
   const date = h('input', { class: 'input', type: 'date', value: localISO() });
   const upd = h('input', { type: 'checkbox', checked: true, id: 'updcost' });
+  const wallet = walletSelect();
   let close;
   close = openSheet('Stok əlavə et', h('div', null,
     h('div', { class: 'selected-product' }, productAvatar(p), h('div', null, h('div', { style: 'font-weight:700' }, p.name), h('div', { class: 'small muted' }, 'İndiki qalıq: ' + stockOf(p)))),
     h('div', { class: 'row2' }, field('Alınan say', qty), field('Alış qiyməti, 1 ədəd', cost)),
-    field('Tarix', date),
+    h('div', { class: 'row2' }, field('Tarix', date), field('Hansı puldan', wallet)),
     h('label', { class: 'small', style: 'display:flex;gap:8px;align-items:center;margin-bottom:14px' }, upd, 'Məhsulun alış qiymətini bu qiymətlə yenilə'),
     h('button', { class: 'btn primary block', onclick: async (e) => {
       const n = parseInt(qty.value, 10); const c = num(cost.value);
@@ -1491,8 +1497,9 @@ function openRestock(p) {
       e.target.disabled = true;
       try {
         await run(async () => {
-          const { data: sp, error } = await sb.from('stock_purchases').insert({ product_id: p.id, qty: n, unit_cost: c ?? p.purchase_price, date: date.value || localISO() }).select().single(); if (error) throw error;
+          const { data: sp, error } = await sb.from('stock_purchases').insert({ product_id: p.id, qty: n, unit_cost: c ?? p.purchase_price, date: date.value || localISO(), wallet: wallet.value }).select().single(); if (error) throw error;
           S.stockPurchases.unshift({ ...sp, unit_cost: Number(sp.unit_cost) || 0 });
+          localStorage.setItem('lastWallet', wallet.value);
           p.purchased_qty += n;
           if (upd.checked && c != null && c !== p.purchase_price) { const r = await sb.from('products').update({ purchase_price: c }).eq('id', p.id); if (r.error) throw r.error; p.purchase_price = c; }
         }, `+${n} ədəd əlavə edildi`);
@@ -1592,7 +1599,7 @@ function openProductForm(p) {
             const { data, error } = await sb.from('products').insert({ ...row, purchased_qty: 0 }).select().single(); if (error) throw error; target = normProduct(data); S.products.push(target);
             // the first batch is a purchase like any restock, so it shows up as money spent on goods
             if (initQty > 0) {
-              const { data: sp, error: e2 } = await sb.from('stock_purchases').insert({ product_id: target.id, qty: initQty, unit_cost: row.purchase_price, date: localISO() }).select().single(); if (e2) throw e2;
+              const { data: sp, error: e2 } = await sb.from('stock_purchases').insert({ product_id: target.id, qty: initQty, unit_cost: row.purchase_price, date: localISO(), wallet: localStorage.getItem('lastWallet') || 'bank' }).select().single(); if (e2) throw e2;
               S.stockPurchases.unshift({ ...sp, unit_cost: Number(sp.unit_cost) || 0 }); target.purchased_qty = initQty;
             }
           }
@@ -1652,7 +1659,7 @@ function viewExpenses() {
     S.expType ? h('button', { class: 'chip active', onclick: () => { S.expType = null; render(); } }, S.expType + ' ✕') : null);
   const row = (e) => h('button', { class: 'item', onclick: () => openExpenseForm(e) },
     h('div', { class: 'avatar' }, initials(e.type)),
-    h('div', { class: 'item-main' }, h('div', { class: 'item-title' }, e.type), h('div', { class: 'item-sub' }, fmtDate(e.date) + (e.description ? ' · ' + e.description : ''))),
+    h('div', { class: 'item-main' }, h('div', { class: 'item-title' }, e.type), h('div', { class: 'item-sub' }, fmtDate(e.date) + ' · ' + WLABEL[e.wallet || 'bank'] + (e.description ? ' · ' + e.description : ''))),
     h('div', { class: 'item-right' }, h('div', { class: 'item-amount num' }, '−' + money(e.amount))));
   let body;
   if (!S.expenses.length) body = h('div', { class: 'card empty' }, h('b', null, 'Xərc yoxdur'), 'Reklam, qablaşdırma kimi xərcləri əlavə et ki, xalis mənfəət düz hesablansın.');
@@ -1679,10 +1686,11 @@ function openExpenseForm(e) {
   const amount = h('input', { class: 'input', inputmode: 'decimal', value: e ? String(e.amount).replace('.', ',') : '', placeholder: '0,00' });
   const date = h('input', { class: 'input', type: 'date', value: e?.date || localISO() });
   const desc = h('input', { class: 'input', value: e?.description || '', placeholder: 'Məs. TikTok reklamı' });
+  const wallet = walletSelect(e?.wallet);
   let close;
   close = openSheet(e ? 'Xərci redaktə et' : 'Yeni xərc', h('div', null,
     h('div', { class: 'row2' }, field('Növ', h('div', null, type, newType)), field('Məbləğ (AZN)', amount)),
-    field('Tarix', date),
+    h('div', { class: 'row2' }, field('Tarix', date), field('Hansı puldan', wallet)),
     field('Təsvir', desc),
     h('button', { class: 'btn primary block', style: 'margin-bottom:10px', onclick: async (ev) => {
       const a = num(amount.value); if (!(a > 0)) return toast('Məbləği yaz');
@@ -1693,7 +1701,8 @@ function openExpenseForm(e) {
         tv = types.find((t) => t.toLocaleLowerCase('az') === tv.toLocaleLowerCase('az')) || tv;
       }
       ev.target.disabled = true;
-      const row = { type: tv, amount: round2(a), date: date.value || localISO(), description: desc.value.trim() || null };
+      const row = { type: tv, amount: round2(a), date: date.value || localISO(), description: desc.value.trim() || null, wallet: wallet.value };
+      localStorage.setItem('lastWallet', wallet.value);
       try {
         await run(async () => {
           if (e) { const { error } = await sb.from('expenses').update(row).eq('id', e.id); if (error) throw error; Object.assign(e, row); }
@@ -1707,6 +1716,207 @@ function openExpenseForm(e) {
       await run(async () => { const { error } = await sb.from('expenses').delete().eq('id', e.id); if (error) throw error; S.expenses = S.expenses.filter((x) => x.id !== e.id); }, 'Silindi'); render();
     }); } }, 'Sil') : null
   ));
+}
+
+/* ---------- Kassa: bank account and cash ---------- */
+const WALLETS = [['bank', 'Bank hesabı'], ['cash', 'Nağd']];
+const WLABEL = { bank: 'Bank', cash: 'Nağd' };
+function walletSelect(v) { return select(WALLETS, v || localStorage.getItem('lastWallet') || 'bank'); }
+// Birmarket pays into the bank; a direct sale lands where the buyer paid
+const saleWallet = (s) => (isDirect(s) && s.payment_method === 'Nağd' ? 'cash' : 'bank');
+const MOVE_LABEL = { deposit: 'Pul qoyuldu', withdraw: 'Pul götürüldü', transfer: 'Köçürmə', adjust: 'Balans düzəlişi' };
+// Every movement of money, newest first. One Birmarket order paid out together is one line.
+function cashFlows() {
+  const f = [];
+  const orders = new Map();
+  for (const s of S.sales) {
+    if (!isPaid(s)) continue;
+    const c = saleCalc(s), w = saleWallet(s), key = (s.order_id || s.id) + '|' + s.payout_date + '|' + w;
+    const o = orders.get(key);
+    if (o) { o.amount = round2(o.amount + c.payout); o.names.push(c.product.name || 'məhsul'); continue; }
+    orders.set(key, { date: s.payout_date, wallet: w, amount: c.payout, src: isDirect(s) ? 'direct' : 'payout', names: [c.product.name || 'məhsul'], ref: s, at: s.created_at });
+  }
+  for (const o of orders.values()) f.push({ ...o, title: o.src === 'direct' ? 'Əldən satış' : 'Birmarket köçürməsi', sub: o.names.join(', ') });
+  for (const e of S.expenses) f.push({ date: e.date, wallet: e.wallet || 'bank', amount: -e.amount, src: 'expense', title: 'Xərc · ' + e.type, sub: e.description || '', ref: e, at: e.created_at });
+  for (const sp of S.stockPurchases) {
+    const p = S.products.find((x) => x.id === sp.product_id);
+    const v = round2(sp.qty * (sp.unit_cost || 0)); if (!v) continue;
+    f.push({ date: sp.date, wallet: sp.wallet || 'bank', amount: -v, src: 'stock', title: 'Mal alışı', sub: `${p ? p.name : 'məhsul'} · ${sp.qty} əd.`, ref: sp, at: sp.created_at });
+  }
+  for (const m of S.cashMoves || []) {
+    const sub = [m.person, m.note].filter(Boolean).join(' · ');
+    if (m.kind === 'transfer') f.push({ date: m.date, wallet: m.wallet, to: m.to_wallet, amount: m.amount, src: 'transfer', title: `${WLABEL[m.wallet]} → ${WLABEL[m.to_wallet]}`, sub, ref: m, at: m.created_at });
+    else f.push({ date: m.date, wallet: m.wallet, amount: m.kind === 'withdraw' ? -m.amount : m.amount, src: m.kind, title: MOVE_LABEL[m.kind], sub, ref: m, at: m.created_at });
+  }
+  return f.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.at || '').localeCompare(String(a.at || '')));
+}
+// what a flow does to one pocket
+function flowIn(fl, w) {
+  if (fl.src === 'transfer') return fl.wallet === w ? -fl.amount : fl.to === w ? fl.amount : 0;
+  return fl.wallet === w ? fl.amount : 0;
+}
+function balances(flows = cashFlows()) {
+  const b = { bank: 0, cash: 0 };
+  for (const fl of flows) { b.bank += flowIn(fl, 'bank'); b.cash += flowIn(fl, 'cash'); }
+  b.bank = round2(b.bank); b.cash = round2(b.cash); b.total = round2(b.bank + b.cash);
+  return b;
+}
+function cashCard() {
+  const b = balances(), exp = expectedSummary();
+  const set = (S.cashMoves || []).length > 0;
+  const cell = (k, v, cls) => h('div', { class: 'cash-cell' + (cls ? ' ' + cls : '') }, h('span', null, k), h('b', { class: 'num' + (v < 0 ? ' neg' : '') }, money(v)));
+  return h('button', { class: 'card cash-card', onclick: () => go('cash') },
+    h('div', { class: 'section-title' }, h('span', { class: 'cash-title' }, icon('cash'), 'Kassa'), h('span', { class: 'small muted', style: 'font-weight:500' }, set ? 'Ətraflı ›' : 'Qur ›')),
+    set ? h('div', { class: 'cash-cells' }, cell('Bank hesabı', b.bank), cell('Nağd', b.cash), cell('Cəmi', b.total, 'total'))
+      : h('div', { class: 'small muted' }, 'Bankda və əlində nə qədər pul olduğunu bir dəfə yaz, sonra kassa özü hesablanacaq.'),
+    set && exp.payout ? h('div', { class: 'small muted', style: 'margin-top:8px' }, `Yolda: +${money(exp.payout)} Birmarket köçürməsi gözlənilir`) : null);
+}
+function viewCash() {
+  const flows = cashFlows(), b = balances(flows), exp = expectedSummary();
+  const moves = S.cashMoves || [];
+  const can = canEdit();
+  const wf = S.cashWallet || 'all';
+  const act = (id, l, fn) => h('button', { class: 'btn cash-act', onclick: fn }, l);
+  const hero = h('div', { class: 'kpi hero cash-hero' },
+    h('div', { class: 'label' }, 'Kassada cəmi'),
+    h('div', { class: 'value num' }, money(b.total)),
+    h('div', { class: 'hero-stats cash-hs' },
+      h('div', null, h('span', null, 'Bank hesabı'), h('b', { class: 'num' }, money(b.bank))),
+      h('div', null, h('span', null, 'Nağd'), h('b', { class: 'num' }, money(b.cash))),
+      h('div', null, h('span', null, 'Yolda (Birmarket)'), h('b', { class: 'num' }, '+' + money(exp.payout)))));
+  const setup = !moves.length ? h('div', { class: 'card section cash-setup' },
+    h('div', { class: 'section-title' }, 'Başlanğıc qalıq'),
+    h('p', { class: 'small muted', style: 'margin-top:0' }, 'Bank tətbiqinə bir dəfə bax və indi hesabda və əlində nə qədər pul olduğunu yaz. Bundan sonra satışlar, köçürmələr, mal alışı və xərclər kassanı özü dəyişəcək.'),
+    can ? setupForm(b) : h('div', { class: 'small muted' }, 'Bunu mağazanın sahibi və ya redaktə icazəsi olan edə bilər.')) : null;
+  const actions = can && moves.length ? h('div', { class: 'cash-acts section' },
+    act('in', '+ Pul qoy', () => openMoveForm('deposit')),
+    act('out', '− Pul götür', () => openMoveForm('withdraw')),
+    act('tr', '⇄ Bank ↔ Nağd', () => openMoveForm('transfer')),
+    act('adj', 'Balansı düzəlt', () => openAdjust(b))) : null;
+  // money put in / taken out, per person
+  const people = [...moves.filter((m) => m.kind === 'deposit' || m.kind === 'withdraw').reduce((mp, m) => {
+    const k = m.person || 'Mən'; const o = mp.get(k) || { in: 0, out: 0 };
+    if (m.kind === 'deposit') o.in = round2(o.in + m.amount); else o.out = round2(o.out + m.amount);
+    return mp.set(k, o);
+  }, new Map())];
+  const peopleCard = people.length ? h('div', { class: 'card section' },
+    h('div', { class: 'section-title' }, 'Kim nə qədər qoyub / götürüb'),
+    h('div', { class: 'breakdown num' }, people.map(([k, o]) => h('div', { class: 'line' },
+      h('span', null, k), h('span', null,
+        o.in ? h('span', { style: 'color:var(--ok)' }, 'qoyub +' + money(o.in)) : null,
+        o.in && o.out ? '  ·  ' : null,
+        o.out ? h('span', null, 'götürüb −' + money(o.out)) : null)))),
+    h('div', { class: 'small muted', style: 'margin-top:6px' }, 'Satışdan gələn pul burada sayılmır, yalnız özünüzdən qoyduğunuz və götürdüyünüz.')) : null;
+  // this month in and out
+  const mr = periodRange('month');
+  const inMonth = flows.filter((fl) => inRange(fl.date, mr) && fl.src !== 'transfer' && fl.src !== 'adjust');
+  const mIn = round2(inMonth.filter((fl) => fl.amount > 0).reduce((t, fl) => t + fl.amount, 0));
+  const mOut = round2(-inMonth.filter((fl) => fl.amount < 0).reduce((t, fl) => t + fl.amount, 0));
+  const monthCard = h('div', { class: 'card section cash-month' },
+    h('div', null, h('span', { class: 'small muted' }, 'Bu ay daxil olan'), h('b', { class: 'num', style: 'color:var(--ok)' }, '+' + money(mIn))),
+    h('div', null, h('span', { class: 'small muted' }, 'Bu ay çıxan'), h('b', { class: 'num' }, '−' + money(mOut))),
+    h('div', null, h('span', { class: 'small muted' }, 'Fərq'), h('b', { class: 'num', style: 'color:' + (mIn - mOut >= 0 ? 'var(--ok)' : 'var(--bad)') }, money(round2(mIn - mOut)))));
+  const shown = flows.filter((fl) => wf === 'all' || flowIn(fl, wf) !== 0);
+  const lim = S.cashAll ? shown : shown.slice(0, 40);
+  const groups = [...lim.reduce((m, fl) => { if (!m.has(fl.date)) m.set(fl.date, []); m.get(fl.date).push(fl); return m; }, new Map())];
+  const dot = { payout: 'ok', direct: 'direct', expense: 'bad', stock: 'warn', deposit: 'ok', withdraw: 'bad', transfer: 'info', adjust: 'muted' };
+  const row = (fl) => {
+    const v = wf === 'all' ? (fl.src === 'transfer' ? 0 : fl.amount) : flowIn(fl, wf);
+    const manual = ['deposit', 'withdraw', 'transfer', 'adjust'].includes(fl.src);
+    const open = manual ? (can ? () => openMoveForm(fl.ref.kind, fl.ref) : null)
+      : fl.src === 'expense' ? (can ? () => openExpenseForm(fl.ref) : null)
+      : fl.src === 'payout' || fl.src === 'direct' ? () => (isDirect(fl.ref) ? openDirectDetail(fl.ref) : openSaleDetail(fl.ref)) : null;
+    return h(open ? 'button' : 'div', { class: 'cash-row', onclick: open },
+      h('span', { class: 'cash-dot ' + dot[fl.src] }),
+      h('div', { class: 'item-main' }, h('div', { class: 'cash-row-t' }, fl.title), h('div', { class: 'item-sub' }, (fl.src === 'transfer' ? '' : WLABEL[fl.wallet] + (fl.sub ? ' · ' : '')) + (fl.sub || ''))),
+      h('b', { class: 'num cash-amt' + (v > 0 ? ' pos' : v < 0 ? ' neg' : '') }, fl.src === 'transfer' && wf === 'all' ? money(fl.amount) : (v > 0 ? '+' : v < 0 ? '−' : '') + money(Math.abs(v))));
+  };
+  const hist = h('div', { class: 'section' },
+    h('div', { class: 'list-head' }, h('div', { class: 'section-title', style: 'margin:0' }, 'Hərəkətlər'),
+      h('div', { class: 'seg' }, [['all', 'Hamısı'], ['bank', 'Bank'], ['cash', 'Nağd']].map(([id, l]) => h('button', { class: wf === id ? 'active' : '', onclick: () => { S.cashWallet = id; render(); } }, l)))),
+    groups.length ? h('div', { class: 'card cash-hist' }, groups.map(([d, fs]) => h('div', { class: 'cash-day' },
+      h('div', { class: 'cash-dh' }, dayLabel(d)), fs.map(row))))
+      : h('div', { class: 'card empty' }, 'Hələ hərəkət yoxdur.'),
+    shown.length > 40 ? h('button', { class: 'link small', style: 'margin-top:8px', onclick: () => { S.cashAll = !S.cashAll; render(); } }, S.cashAll ? 'Daha az göstər' : `Hamısını göstər (${shown.length})`) : null);
+  return h('div', null, topbar('Kassa'),
+    moves.length ? hero : null, setup, actions, moves.length ? monthCard : null, peopleCard, hist,
+    h('div', { class: 'small muted', style: 'margin-top:12px' }, 'Birmarket köçürmələri bank hesabına yazılır (sifarişdə "Pul köçdü" qeyd olunanda). Əldən satış: nağd ödəniş — nağda, kart və köçürmə — banka. Mal alışı və xərclərdə hansı puldan ödədiyini seçirsən. Bank tətbiqindəki rəqəmlə fərq olsa, "Balansı düzəlt" ilə bərabərləşdir.'));
+}
+function setupForm(b) {
+  const bank = h('input', { class: 'input', inputmode: 'decimal', placeholder: '0,00' });
+  const cash = h('input', { class: 'input', inputmode: 'decimal', placeholder: '0,00' });
+  return h('div', null,
+    h('div', { class: 'row2' }, field('Bank hesabında (AZN)', bank), field('Nağd, əlində (AZN)', cash)),
+    h('button', { class: 'btn primary block', onclick: async (ev) => {
+      const vb = num(bank.value), vc = num(cash.value);
+      if (vb == null && vc == null) return toast('Ən azı birini yaz');
+      ev.target.disabled = true;
+      try {
+        await run(async () => {
+          const rows = [['bank', vb], ['cash', vc]].filter(([, v]) => v != null).map(([w, v]) => ({ kind: 'adjust', wallet: w, amount: round2(v - b[w]), note: 'Başlanğıc qalıq', date: localISO() }));
+          const { data, error } = await sb.from('cash_moves').insert(rows).select(); if (error) throw error;
+          S.cashMoves = [...data.map((m) => ({ ...m, amount: Number(m.amount) })), ...(S.cashMoves || [])];
+        }, 'Kassa quruldu');
+        render();
+      } catch { ev.target.disabled = false; }
+    } }, 'Yadda saxla'));
+}
+function openMoveForm(kind, m) {
+  const titles = { deposit: 'Pul qoy', withdraw: 'Pul götür', transfer: 'Bank ↔ Nağd', adjust: 'Balans düzəlişi' };
+  const amount = h('input', { class: 'input', inputmode: 'decimal', placeholder: '0,00', value: m ? String(Math.abs(m.amount)).replace('.', ',') : '' });
+  const date = h('input', { class: 'input', type: 'date', value: m?.date || localISO() });
+  const wallet = walletSelect(m?.wallet);
+  const dir = select([['bank', 'Bankdan → nağda (nağdlaşdırma)'], ['cash', 'Nağddan → banka (hesaba qoyma)']], m?.wallet || 'bank');
+  const names = [...new Set(['Mən', 'Ortaq', ...(S.cashMoves || []).map((x) => x.person).filter(Boolean)])];
+  const dl = h('datalist', { id: 'cash-people' }, names.map((n) => h('option', { value: n })));
+  const person = h('input', { class: 'input', list: 'cash-people', value: m?.person || 'Mən', maxlength: '40' });
+  const note = h('input', { class: 'input', value: m?.note || '', placeholder: kind === 'deposit' ? 'Məs. mal almaq üçün' : kind === 'withdraw' ? 'Məs. şəxsi ehtiyac' : 'Qeyd', maxlength: '120' });
+  let close;
+  const save = async (ev) => {
+    let a = num(amount.value);
+    if (kind === 'adjust' ? !a : !(a > 0)) return toast('Məbləği yaz');
+    const row = { kind, amount: round2(a), date: date.value || localISO(), note: note.value.trim() || null, person: null, wallet: wallet.value, to_wallet: null };
+    if (kind === 'transfer') { row.wallet = dir.value; row.to_wallet = dir.value === 'bank' ? 'cash' : 'bank'; }
+    if (kind === 'deposit' || kind === 'withdraw') row.person = person.value.trim() || 'Mən';
+    ev.target.disabled = true;
+    try {
+      await run(async () => {
+        if (m) { const { error } = await sb.from('cash_moves').update(row).eq('id', m.id); if (error) throw error; Object.assign(m, row); }
+        else { const { data, error } = await sb.from('cash_moves').insert(row).select().single(); if (error) throw error; S.cashMoves.unshift({ ...data, amount: Number(data.amount) }); }
+      }, 'Yadda saxlandı');
+      close(); render();
+    } catch { ev.target.disabled = false; }
+  };
+  close = openSheet((m ? 'Redaktə: ' : '') + titles[kind], h('div', null,
+    kind === 'transfer' ? field('İstiqamət', dir) : null,
+    h('div', { class: 'row2' }, field(kind === 'adjust' ? 'Fərq (AZN, ± ilə)' : 'Məbləğ (AZN)', amount), kind === 'transfer' ? field('Tarix', date) : field(kind === 'deposit' ? 'Hara' : 'Haradan', wallet)),
+    kind === 'deposit' || kind === 'withdraw' ? h('div', { class: 'row2' }, field(kind === 'deposit' ? 'Kim qoydu' : 'Kim götürdü', h('div', null, person, dl)), field('Tarix', date)) : kind === 'adjust' ? field('Tarix', date) : null,
+    field('Qeyd', note),
+    h('button', { class: 'btn primary block', style: 'margin-bottom:10px', onclick: save }, 'Yadda saxla'),
+    m ? h('button', { class: 'btn danger block', onclick: () => { close(); confirmSheet('Silinsin?', 'Bu kassa hərəkəti silinəcək.', 'Sil', async () => {
+      await run(async () => { const { error } = await sb.from('cash_moves').delete().eq('id', m.id); if (error) throw error; S.cashMoves = S.cashMoves.filter((x) => x.id !== m.id); }, 'Silindi'); render();
+    }); } }, 'Sil') : null));
+}
+function openAdjust(b) {
+  const wallet = walletSelect('bank');
+  const real = h('input', { class: 'input', inputmode: 'decimal', placeholder: '0,00' });
+  const info = h('div', { class: 'small muted', style: 'margin:-4px 0 12px' });
+  const upd = () => { const w = wallet.value, v = num(real.value); info.textContent = `Tətbiqdə: ${money(b[w])}` + (v != null ? ` · fərq ${v - b[w] >= 0 ? '+' : ''}${money(round2(v - b[w]))}` : ''); };
+  wallet.addEventListener('change', upd); real.addEventListener('input', upd); upd();
+  let close;
+  close = openSheet('Balansı düzəlt', h('div', null,
+    h('p', { class: 'small muted', style: 'margin-top:0' }, 'Bank tətbiqində və ya əlində olan real məbləği yaz. Fərq "Balans düzəlişi" kimi yazılacaq.'),
+    h('div', { class: 'row2' }, field('Hansı', wallet), field('Real qalıq (AZN)', real)),
+    info,
+    h('button', { class: 'btn primary block', onclick: async (ev) => {
+      const v = num(real.value); if (v == null) return toast('Məbləği yaz');
+      const d = round2(v - b[wallet.value]); if (!d) { close(); return toast('Fərq yoxdur, hər şey düzdür'); }
+      ev.target.disabled = true;
+      try {
+        await run(async () => { const { data, error } = await sb.from('cash_moves').insert({ kind: 'adjust', wallet: wallet.value, amount: d, note: 'Real qalığa uyğunlaşdırıldı', date: localISO() }).select().single(); if (error) throw error; S.cashMoves.unshift({ ...data, amount: Number(data.amount) }); }, 'Düzəldildi');
+        close(); render();
+      } catch { ev.target.disabled = false; }
+    } }, 'Düzəlt')));
 }
 
 /* ---------- Calculator ---------- */
@@ -1802,6 +2012,7 @@ function viewMore() {
       h('div', { class: 'item-main' }, h('div', { class: 'more-name' }, name), h('div', { class: 'item-sub more-mail' }, S.user.email)),
       h('span', { class: 'pill ' + (isOwner() ? 'ok' : 'info') }, role)),
     group('Alətlər', [
+      row('cash', 'Kassa', 'cash', 'Bank hesabı və nağd pul', null, h('b', { class: 'num more-val' }, money(balances().total))),
       row('expenses', 'Xərclər', 'wallet', expMonth.length ? `Bu ay ${expMonth.length} xərc` : 'Bu ay xərc yoxdur', null, h('b', { class: 'num more-val' }, money(expSum))),
       row('report', 'Hesabat', 'doc', 'Bu ay · PDF və Excel', () => openReportSheet(), h('b', { class: 'num more-val', style: 'color:' + (mc.net >= 0 ? 'var(--ok)' : 'var(--bad)') }, money(mc.net))),
       row('calc', 'Qiymət kalkulyatoru', 'calc', 'Hansı qiymətə satım? Nə qazanaram?')]),
@@ -1877,7 +2088,7 @@ function openMemberSheet(m) {
 }
 const fmtDT = (iso) => { const d = new Date(iso), p = (n) => String(n).padStart(2, '0'); return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`; };
 const ACT = { insert: ['Əlavə etdi', 'ok'], update: ['Dəyişdi', 'info'], delete: ['Sildi', 'bad'], restore: ['Bərpa', 'warn'] };
-const TBL = { sales: 'Satış', products: 'Məhsul', expenses: 'Xərc', stock_purchases: 'Stok', backups: 'Ehtiyat' };
+const TBL = { sales: 'Satış', products: 'Məhsul', expenses: 'Xərc', stock_purchases: 'Stok', cash_moves: 'Kassa', backups: 'Ehtiyat' };
 function actorName(id) {
   if (!id || id === S.user.id) return 'Sən';
   const m = (S.members || []).find((x) => x.user_id === id);
@@ -2054,7 +2265,7 @@ async function bootInner() {
     return;
   }
   const hv = location.hash.slice(1);
-  if (['panel', 'orders', 'products', 'expenses', 'calc', 'settings', 'more'].includes(hv)) S.view = hv;
+  if (['panel', 'orders', 'products', 'expenses', 'cash', 'calc', 'settings', 'more'].includes(hv)) S.view = hv;
   render();
   setTimeout(backfillThumbs, 1500);
 }
