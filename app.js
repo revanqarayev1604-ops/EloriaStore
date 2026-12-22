@@ -201,7 +201,11 @@ function soldQty(productId) {
   return S.sales.filter((s) => s.product_id === productId && !VOID.includes(s.status)).reduce((t, s) => t + s.qty, 0);
 }
 function stockOf(p) { return (p.purchased_qty || 0) - soldQty(p.id); }
+// bought from the wholesaler only when an order comes in: no stock is kept
+const onOrder = (p) => !!p && p.sourcing === 'order';
+const onHand = (p) => onOrder(p) ? 0 : Math.max(0, stockOf(p));
 function stockStatus(p) {
+  if (onOrder(p)) return { label: 'Sifarişlə', cls: 'info' };
   const st = stockOf(p);
   if (st <= 0) return { label: 'Bitib', cls: 'bad' };
   if (p.min_stock != null && st <= p.min_stock) return { label: 'Azalır', cls: 'warn' };
@@ -808,10 +812,10 @@ function viewPanel() {
     }) : null
   );
   const stock = S.products.filter((p) => !p.archived);
-  const stockUnits = stock.reduce((t, p) => t + Math.max(0, stockOf(p)), 0);
-  const stockCost = round2(stock.reduce((t, p) => t + Math.max(0, stockOf(p)) * p.purchase_price, 0));
-  const stockValue = round2(stock.reduce((t, p) => t + Math.max(0, stockOf(p)) * p.sale_price, 0));
-  const low = stock.filter((p) => stockStatus(p).label !== 'Normal');
+  const stockUnits = stock.reduce((t, p) => t + onHand(p), 0);
+  const stockCost = round2(stock.reduce((t, p) => t + onHand(p) * p.purchase_price, 0));
+  const stockValue = round2(stock.reduce((t, p) => t + onHand(p) * p.sale_price, 0));
+  const low = stock.filter((p) => !['Normal', 'Sifarişlə'].includes(stockStatus(p).label));
 
   const kpi = (label, value, sub, extra = {}) => h('div', { class: 'kpi' + (extra.hero ? ' hero' : ''), role: extra.onclick ? 'button' : null, onclick: extra.onclick || null, style: extra.onclick ? 'cursor:pointer' : null },
     h('div', { class: 'label' }, label, extra.delta || null), h('div', { class: 'value num' }, value), sub ? h('div', { class: 'sub num' }, sub) : null);
@@ -1144,7 +1148,7 @@ function openSaleDetail(s) {
       h('div', { class: 'line' }, h('span', null, `Satış (${s.qty} × ${money(s.unit_price)})`), h('span', null, money(c.revenue))),
       h('div', { class: 'line' }, h('span', null, 'Hesaba köçən' + (actual ? ' (faktiki)' : ' (təxmini)')), h('span', null, money(c.payout))),
       h('div', { class: 'line' }, h('span', { class: 'muted' }, 'Birmarket tutulması'), h('span', { class: 'muted' }, money(c.ded))),
-      h('div', { class: 'line' }, h('span', null, 'Alış dəyəri'), h('span', null, '−' + money(c.cost))),
+      h('div', { class: 'line' }, h('span', null, 'Alış dəyəri' + (s.buy_wallet ? ' · ' + (s.buy_wallet === 'cash' ? 'nağddan' : 'bankdan') + ' verilib' : '')), h('span', null, '−' + money(c.cost))),
       h('div', { class: 'line total' }, h('span', null, 'Xalis qazanc' + (isPaid(s) ? '' : ' (təxmini)')), h('span', { style: 'color:' + (c.profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, money(c.profit)))
     ),
     c.over > 0.1 ? h('div', { class: 'note bad' }, `Birmarket tarifdən ${money(c.over)} artıq tutub (tarifə görə hesaba ${money(round2(c.revenue - c.est))} köçməli idi). Kabinetdə yoxla.`) : null,
@@ -1211,7 +1215,9 @@ function openSaleSheet(existing, orderFrom) {
     note: existing ? existing.note || '' : '',
     q: '',
     orderId: existing ? existing.order_id : orderFrom ? orderFrom.order_id : null,
-    channel: existing ? (existing.channel || 'birmarket') : orderFrom ? 'birmarket' : (S.lastChannel || 'birmarket')
+    channel: existing ? (existing.channel || 'birmarket') : orderFrom ? 'birmarket' : (S.lastChannel || 'birmarket'),
+    buyCost: existing && existing.unit_cost != null ? existing.unit_cost : null,
+    buyWallet: existing ? existing.buy_wallet || null : null
   };
   if (orderFrom) { st.method = orderFrom.payment_method; st.status = orderFrom.status; st.date = orderFrom.date; st.note = orderFrom.note || ''; }
   const orderSaved = () => st.orderId ? S.sales.filter((x) => x.order_id === st.orderId && (!existing || x.id !== existing.id)) : [];
@@ -1226,13 +1232,13 @@ function openSaleSheet(existing, orderFrom) {
       const fill = () => {
         const q = st.q.trim().toLowerCase();
         const items = products.filter((p) => !q || (p.name + ' ' + p.sku + ' ' + p.category).toLowerCase().includes(q))
-          .sort((a, b) => (stockOf(b) > 0) - (stockOf(a) > 0) || a.name.localeCompare(b.name));
+          .sort((a, b) => (onOrder(b) || stockOf(b) > 0) - (onOrder(a) || stockOf(a) > 0) || a.name.localeCompare(b.name));
         listEl.replaceChildren(...(items.length ? items.map((p) => {
           const stock = stockOf(p);
-          return h('button', { class: 'pick', onclick: () => { st.product = p; st.price = p.sale_price; draw(); } },
+          return h('button', { class: 'pick', onclick: () => { st.product = p; st.price = p.sale_price; st.buyCost = p.purchase_price; draw(); } },
             productAvatar(p),
             h('div', { class: 'item-main' }, h('div', { class: 'item-title' }, p.name), h('div', { class: 'item-sub' }, p.sku + ' · ' + p.category)),
-            h('div', { class: 'item-right' }, h('div', { class: 'item-amount num' }, money(p.sale_price)), h('span', { class: 'pill ' + (stock > 0 ? 'ok' : 'bad') }, stock > 0 ? 'Stok: ' + stock : 'Bitib')));
+            h('div', { class: 'item-right' }, h('div', { class: 'item-amount num' }, money(p.sale_price)), onOrder(p) ? h('span', { class: 'pill info' }, 'Sifarişlə') : h('span', { class: 'pill ' + (stock > 0 ? 'ok' : 'bad') }, stock > 0 ? 'Stok: ' + stock : 'Bitib')));
         }) : [h('div', { class: 'empty' }, 'Tapılmadı')]));
       };
       search.addEventListener('input', () => { st.q = search.value; fill(); });
@@ -1246,12 +1252,21 @@ function openSaleSheet(existing, orderFrom) {
     const priceInput = h('input', { class: 'input', inputmode: 'decimal', value: String(st.price ?? '').replace('.', ',') });
     const preview = h('div');
     const warn = h('div');
+    // made-to-order: what this unit cost at the wholesaler (taxi included) and which pocket paid
+    if (st.buyCost == null) st.buyCost = p.purchase_price;
+    if (onOrder(p) && !existing && !st.buyWallet) st.buyWallet = localStorage.getItem('lastWallet') || 'cash';
+    const buyInput = h('input', { class: 'input', inputmode: 'decimal', value: String(st.buyCost ?? '').replace('.', ',') });
+    buyInput.addEventListener('input', () => { st.buyCost = num(buyInput.value) ?? 0; update(); });
+    const buyWalletSel = select([['cash', 'Nağddan'], ['bank', 'Bank hesabından'], ['', 'Kassaya yazma']], st.buyWallet || '', { onchange: (e) => { st.buyWallet = e.target.value || null; if (st.buyWallet) localStorage.setItem('lastWallet', st.buyWallet); } });
+    const buyBox = onOrder(p) ? h('div', { class: 'order-box' },
+      h('div', { class: 'small muted', style: 'font-weight:600;margin-bottom:8px' }, 'Bu məhsulu sifariş gələndə topdandan alırsan'),
+      h('div', { class: 'row2' }, field('Alış qiyməti, 1 ədəd', buyInput, 'Taksi/yol daxil'), field('Pulu verdim', buyWalletSel))) : null;
     const update = () => {
       const qty = Math.max(1, parseInt(qtyInput.value, 10) || 1);
       const price = num(priceInput.value) ?? 0;
       st.qty = qty; st.price = price;
       const direct = st.channel === 'direct';
-      const c = saleCalc({ channel: st.channel, id: existing?.id || '__new', unit_cost: existing && existing.product_id === p.id ? existing.unit_cost : null, product_id: p.id, qty, unit_price: price, payment_method: st.method, status: st.status, order_id: st.orderId, actual_deduction: existing?.actual_deduction ?? null });
+      const c = saleCalc({ channel: st.channel, id: existing?.id || '__new', unit_cost: onOrder(p) ? (num(buyInput.value) ?? 0) : existing && existing.product_id === p.id ? existing.unit_cost : null, product_id: p.id, qty, unit_price: price, payment_method: st.method, status: st.status, order_id: st.orderId, actual_deduction: existing?.actual_deduction ?? null });
       if (direct) {
         preview.replaceChildren(h('div', { class: 'breakdown num' },
           h('div', { class: 'line' }, h('span', null, 'Satış (pul əlinə keçir)'), h('span', null, money(c.revenue))),
@@ -1266,7 +1281,7 @@ function openSaleSheet(existing, orderFrom) {
         h('div', { class: 'line' }, h('span', null, 'Alış dəyəri'), h('span', null, '−' + money(c.cost))),
         h('div', { class: 'line total' }, h('span', null, 'Xalis qazanc'), h('span', { style: 'color:' + (c.profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, money(c.profit)))));
       const needs = !VOID.includes(st.status);
-      warn.replaceChildren(needs && qty > stock ? h('div', { class: 'note warn' }, stock <= 0 ? 'Bu məhsulun stoku bitib. Yenə də yadda saxlaya bilərsən, amma əvvəlcə stok əlavə etməyin məsləhətdir.' : `Stokda yalnız ${stock} ədəd var.`) : '');
+      warn.replaceChildren(needs && !onOrder(p) && qty > stock ? h('div', { class: 'note warn' }, stock <= 0 ? 'Bu məhsulun stoku bitib. Yenə də yadda saxlaya bilərsən, amma əvvəlcə stok əlavə etməyin məsləhətdir.' : `Stokda yalnız ${stock} ədəd var.`) : '');
     };
     qtyInput.addEventListener('input', update); priceInput.addEventListener('input', update);
     const stepper = h('div', { class: 'stepper' },
@@ -1288,7 +1303,7 @@ function openSaleSheet(existing, orderFrom) {
       if (!(st.price > 0)) { toast('Qiyməti yaz'); return; }
       saveBtn.disabled = true; moreBtn && (moreBtn.disabled = true);
       if (another && !st.orderId) st.orderId = crypto.randomUUID();
-      const row = { order_id: st.orderId || null, unit_cost: existing && existing.product_id === p.id && existing.unit_cost != null ? existing.unit_cost : (Number(p.purchase_price) || 0), product_id: p.id, qty: st.qty, unit_price: round2(st.price), payment_method: st.method, status: st.status, date: st.date || localISO(), note: st.note.trim() || null,
+      const row = { order_id: st.orderId || null, unit_cost: onOrder(p) ? round2(st.buyCost || 0) : existing && existing.product_id === p.id && existing.unit_cost != null ? existing.unit_cost : (Number(p.purchase_price) || 0), buy_wallet: onOrder(p) ? st.buyWallet || null : existing ? existing.buy_wallet ?? null : null, product_id: p.id, qty: st.qty, unit_price: round2(st.price), payment_method: st.method, status: st.status, date: st.date || localISO(), note: st.note.trim() || null,
         delivered_date: st.status === 'Çatdırıldı' ? (existing?.delivered_date || localISO()) : (existing?.delivered_date ?? null),
         payout_date: st.status === 'Çatdırıldı' ? (existing?.payout_date ?? null) : null, channel: st.channel };
       if (st.channel === 'direct') {
@@ -1319,11 +1334,11 @@ function openSaleSheet(existing, orderFrom) {
       orderBanner(),
       h('div', { class: 'selected-product' },
         productAvatar(p),
-        h('div', { style: 'flex:1;min-width:0' }, h('div', { class: 'item-title' }, p.name), h('div', { class: 'small muted' }, `${p.sku} · stok: ${stock}`)),
+        h('div', { style: 'flex:1;min-width:0' }, h('div', { class: 'item-title' }, p.name), h('div', { class: 'small muted' }, onOrder(p) ? `${p.sku} · sifarişlə` : `${p.sku} · stok: ${stock}`)),
         !existing ? h('button', { class: 'btn sm', onclick: () => { st.product = null; draw(); } }, 'Dəyiş') : null),
       chanSeg,
       h('div', { class: 'row2' }, field('Say', stepper), field('Qiymət (AZN)', priceInput)),
-      warn,
+      warn, buyBox,
       st.channel === 'direct' ? field('Ödəniş', methodSel) : h('div', { class: 'row2' }, field('Ödəniş', methodSel), field('Status', statusSel)),
       field('Tarix', dateInput),
       field('Qeyd', noteInput),
@@ -1340,7 +1355,7 @@ const lowMargin = () => (S.settings?.low_margin ?? 15) / 100;
 const marginTone = (m) => m == null ? 'muted' : m < 0 ? 'bad' : m < lowMargin() ? 'warn' : 'ok';
 function stockPill(p) {
   const ss = stockStatus(p), stock = stockOf(p);
-  return h('span', { class: 'pill ' + ss.cls }, ss.label === 'Normal' ? 'Stok: ' + stock : ss.label + (ss.label === 'Azalır' ? ': ' + stock : ''));
+  return h('span', { class: 'pill ' + ss.cls }, ss.label === 'Normal' ? 'Stok: ' + stock : ss.label === 'Sifarişlə' ? 'Sifarişlə' : ss.label + (ss.label === 'Azalır' ? ': ' + stock : ''));
 }
 function productItem(p) {
   const ue = unitEconomics(p), sold = soldQty(p.id);
@@ -1391,11 +1406,11 @@ function viewProducts() {
   const outCount = visible.filter(isOut).length;
   const lowCount = active.filter((p) => stockStatus(p).label === 'Azalır').length;
   if (S.productCat === 'out' && !outCount) S.productCat = 'all';
-  const units = active.reduce((t, p) => t + Math.max(0, stockOf(p)), 0);
-  const costV = round2(active.reduce((t, p) => t + Math.max(0, stockOf(p)) * p.purchase_price, 0));
-  const saleV = round2(active.reduce((t, p) => t + Math.max(0, stockOf(p)) * p.sale_price, 0));
+  const units = active.reduce((t, p) => t + onHand(p), 0);
+  const costV = round2(active.reduce((t, p) => t + onHand(p) * p.purchase_price, 0));
+  const saleV = round2(active.reduce((t, p) => t + onHand(p) * p.sale_price, 0));
   const sortBy = S.productSort || 'stock';
-  const rank = (x) => ({ Bitib: 0, Azalır: 1, Normal: 2 }[stockStatus(x).label]);
+  const rank = (x) => ({ Bitib: 0, Azalır: 1, Normal: 2, 'Sifarişlə': 3 }[stockStatus(x).label]);
   const cmp = {
     stock: (a, b) => rank(a) - rank(b) || a.sku.localeCompare(b.sku),
     profit: (a, b) => unitEconomics(b).profit - unitEconomics(a).profit,
@@ -1443,7 +1458,7 @@ function openProductDetail(p) {
       h('div', null, h('div', { class: 'small muted' }, p.sku + ' · ' + p.category), h('div', { class: 'pd-price num' }, money(p.sale_price))),
       h('div', { style: 'display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end' }, stockPill(p), p.archived ? h('span', { class: 'pill info' }, 'Arxivdə') : null)),
     h('div', { class: 'pd-stats' },
-      h('div', null, h('span', null, 'Qalıq'), h('b', { class: 'num' }, String(stock))),
+      h('div', null, h('span', null, 'Qalıq'), h('b', { class: 'num' }, onOrder(p) ? '—' : String(stock))),
       h('div', null, h('span', null, 'Satılıb'), h('b', { class: 'num' }, String(sold))),
       h('div', null, h('span', null, '1 ədəddən'), h('b', { class: 'num', style: 'color:' + (ue.profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, money(ue.profit))),
       h('div', null, h('span', null, 'Marja'), h('b', { class: 'num' }, h('span', { class: 'pill pm-pill ' + t }, pct(ue.margin))))),
@@ -1460,12 +1475,13 @@ function openProductDetail(p) {
       p.bm_category ? kv('Birmarket kateqoriyası', p.bm_category) : null,
       kv('Komissiya', String(p.commission_pct).replace('.', ',') + '%'),
       kv('Bağlama', p.package_type),
-      kv('Alınıb / satılıb / qalıq', `${p.purchased_qty} / ${sold} / ${stock}`),
-      kv('Anbardakının alış dəyəri', money(round2(Math.max(0, stock) * p.purchase_price))),
+      onOrder(p) ? kv('Necə satılır', 'Sifarişlə — topdandan gətirilir') : null,
+      onOrder(p) ? null : kv('Alınıb / satılıb / qalıq', `${p.purchased_qty} / ${sold} / ${stock}`),
+      onOrder(p) ? null : kv('Anbardakının alış dəyəri', money(round2(Math.max(0, stock) * p.purchase_price))),
       paid.length ? kv(`Real qazanc (${paid.length} satış, pulu köçüb)`, money(round2(real)), { color: real >= 0 ? 'var(--ok)' : 'var(--bad)', bold: true }) : null),
     h('div', { class: 'btn-row', style: 'margin-bottom:10px' },
       h('button', { class: 'btn primary', onclick: () => { close(); openSaleSheetFor(p); } }, 'Sat'),
-      h('button', { class: 'btn', onclick: () => { close(); openRestock(p); } }, 'Stok əlavə et')),
+      onOrder(p) ? null : h('button', { class: 'btn', onclick: () => { close(); openRestock(p); } }, 'Stok əlavə et')),
     h('div', { class: 'btn-row' },
       h('button', { class: 'btn', onclick: () => { close(); openProductForm(p); } }, 'Redaktə et'),
       h('button', { class: 'btn ghost', onclick: async () => {
@@ -1526,6 +1542,16 @@ function openProductForm(p) {
   const pkg = select(PACKAGES, d.package_type);
   const qty = h('input', { class: 'input', type: 'number', inputmode: 'numeric', min: '0', value: d.purchased_qty });
   const minS = h('input', { class: 'input', type: 'number', inputmode: 'numeric', min: '0', value: d.min_stock ?? '', placeholder: 'Boş qala bilər' });
+  let sourcing = d.sourcing || 'stock';
+  const qtyRow = h('div', { class: 'row2' }, field(isNew ? 'Alınan say' : 'Cəmi alınan say', qty), field('Minimum stok', minS));
+  const srcNote = h('div', { class: 'small muted', style: 'margin:-4px 0 12px' });
+  const srcSeg = h('div', { class: 'seg seg-wide', style: 'margin-bottom:8px' });
+  const drawSrc = () => {
+    srcSeg.replaceChildren(...[['stock', 'Əldə var'], ['order', 'Sifarişlə gətirirəm']].map(([id, l]) => h('button', { type: 'button', class: sourcing === id ? 'active' : '', onclick: () => { sourcing = id; drawSrc(); } }, l)));
+    qtyRow.style.display = sourcing === 'order' ? 'none' : '';
+    srcNote.textContent = sourcing === 'order' ? 'Stok saxlanmır. Satanda alış qiymətini və pulu hansı kassadan verdiyini soruşacaq.' : 'Mal əlindədir, stok sayı izlənir.';
+  };
+  drawSrc();
   const preview = h('div');
   const upd = () => {
     const tmp = { sale_price: num(sell.value) || 0, purchase_price: num(buy.value) || 0, commission_pct: num(comm.value) || 0, package_type: pkg.value };
@@ -1572,7 +1598,8 @@ function openProductForm(p) {
     h('div', { class: 'row2' }, field('Alış qiyməti (AZN)', buy), field('Satış qiyməti (AZN)', sell)),
     field('Birmarket kateqoriyası', picker, 'Seçəndə komissiya avtomatik yazılır'),
     h('div', { class: 'row2' }, field('Komissiya %', comm), pkgField(pkg)),
-    h('div', { class: 'row2' }, field(isNew ? 'Alınan say' : 'Cəmi alınan say', qty), field('Minimum stok', minS)),
+    field('Necə satılır', srcSeg), srcNote,
+    qtyRow,
     preview,
     h('button', { class: 'btn primary block', onclick: async (e) => {
       if (!name.value.trim()) return toast('Məhsulun adını yaz');
@@ -1588,7 +1615,7 @@ function openProductForm(p) {
           S.categories.push(data); S.categories.sort((a, b) => a.name.localeCompare(b.name));
         }
       }
-      const row = { name: name.value.trim(), sku: sku.value.trim() || nextSku(), category: catVal, purchase_price: num(buy.value) ?? 0, sale_price: num(sell.value) ?? 0, commission_pct: num(comm.value) ?? 0, package_type: pkg.value, bm_category: bmCat, purchased_qty: Math.max(0, parseInt(qty.value, 10) || 0), min_stock: minS.value === '' ? null : Math.max(0, parseInt(minS.value, 10) || 0) };
+      const row = { name: name.value.trim(), sku: sku.value.trim() || nextSku(), category: catVal, purchase_price: num(buy.value) ?? 0, sale_price: num(sell.value) ?? 0, commission_pct: num(comm.value) ?? 0, package_type: pkg.value, bm_category: bmCat, sourcing, purchased_qty: sourcing === 'order' && isNew ? 0 : Math.max(0, parseInt(qty.value, 10) || 0), min_stock: minS.value === '' ? null : Math.max(0, parseInt(minS.value, 10) || 0) };
       if (!row.name) return toast('Məhsulun adını yaz');
       e.target.disabled = true;
       try {
@@ -1738,6 +1765,13 @@ function cashFlows() {
   }
   for (const o of orders.values()) f.push({ ...o, title: o.src === 'direct' ? 'Əldən satış' : 'Birmarket köçürməsi', sub: o.names.join(', ') });
   for (const e of S.expenses) f.push({ date: e.date, wallet: e.wallet || 'bank', amount: -e.amount, src: 'expense', title: 'Xərc · ' + e.type, sub: e.description || '', ref: e, at: e.created_at });
+  // goods bought from the wholesaler for a given order
+  for (const s of S.sales) {
+    if (!s.buy_wallet || VOID.includes(s.status)) continue;
+    const v = round2(s.qty * (s.unit_cost || 0)); if (!v) continue;
+    const p = productById(s.product_id);
+    f.push({ date: s.date, wallet: s.buy_wallet, amount: -v, src: 'orderbuy', title: 'Mal alışı · sifariş üçün', sub: `${p ? p.name : 'məhsul'} · ${s.qty} əd.`, ref: s, at: s.created_at });
+  }
   for (const sp of S.stockPurchases) {
     const p = S.products.find((x) => x.id === sp.product_id);
     const v = round2(sp.qty * (sp.unit_cost || 0)); if (!v) continue;
@@ -1819,13 +1853,13 @@ function viewCash() {
   const shown = flows.filter((fl) => wf === 'all' || flowIn(fl, wf) !== 0);
   const lim = S.cashAll ? shown : shown.slice(0, 40);
   const groups = [...lim.reduce((m, fl) => { if (!m.has(fl.date)) m.set(fl.date, []); m.get(fl.date).push(fl); return m; }, new Map())];
-  const dot = { payout: 'ok', direct: 'direct', expense: 'bad', stock: 'warn', deposit: 'ok', withdraw: 'bad', transfer: 'info', adjust: 'muted' };
+  const dot = { payout: 'ok', direct: 'direct', expense: 'bad', stock: 'warn', orderbuy: 'warn', deposit: 'ok', withdraw: 'bad', transfer: 'info', adjust: 'muted' };
   const row = (fl) => {
     const v = wf === 'all' ? (fl.src === 'transfer' ? 0 : fl.amount) : flowIn(fl, wf);
     const manual = ['deposit', 'withdraw', 'transfer', 'adjust'].includes(fl.src);
     const open = manual ? (can ? () => openMoveForm(fl.ref.kind, fl.ref) : null)
       : fl.src === 'expense' ? (can ? () => openExpenseForm(fl.ref) : null)
-      : fl.src === 'payout' || fl.src === 'direct' ? () => (isDirect(fl.ref) ? openDirectDetail(fl.ref) : openSaleDetail(fl.ref)) : null;
+      : fl.src === 'payout' || fl.src === 'direct' || fl.src === 'orderbuy' ? () => (isDirect(fl.ref) ? openDirectDetail(fl.ref) : openSaleDetail(fl.ref)) : null;
     return h(open ? 'button' : 'div', { class: 'cash-row', onclick: open },
       h('span', { class: 'cash-dot ' + dot[fl.src] }),
       h('div', { class: 'item-main' }, h('div', { class: 'cash-row-t' }, fl.title), h('div', { class: 'item-sub' }, (fl.src === 'transfer' ? '' : WLABEL[fl.wallet] + (fl.sub ? ' · ' : '')) + (fl.sub || ''))),
