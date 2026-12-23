@@ -1006,7 +1006,24 @@ function viewPanel() {
       h('b', { class: 'num' }, money(o.rev))))) : h('div', { class: 'empty' }, 'Bu dövrdə satış yoxdur.'));
 
   // 7) categories
-  const catCard = h('div', { class: 'card pd-card' }, h('div', { class: 'pd-h' }, h('span', null, icon('vlist'), 'Kateqoriyalar üzrə satış')), categoryBars(r));
+  const cm = new Map();
+  for (const s of S.sales) {
+    if (!inRange(s.date, r) || VOID.includes(s.status)) continue;
+    const c = saleCalc(s), k = c.product.category || 'Digər', o = cm.get(k) || { rev: 0, qty: 0, n: 0, profit: 0 };
+    o.rev = round2(o.rev + c.revenue); o.qty += s.qty; o.n++; o.profit = round2(o.profit + c.profit); cm.set(k, o);
+  }
+  const crows = [...cm.entries()].sort((a, b) => b[1].rev - a[1].rev), ctot = crows.reduce((t, [, o]) => t + o.rev, 0) || 1, cmax = crows[0]?.[1].rev || 1;
+  const CCOL = ['var(--primary)', '#3b82f6', '#8b5cf6', '#f59e0b', '#ec4899', '#10b981', '#64748b'];
+  const catCard = h('div', { class: 'card pd-card pd-cats' },
+    h('div', { class: 'pd-h' }, h('span', null, icon('vlist'), 'Kateqoriyalar üzrə satış'), h('span', { class: 'small muted', style: 'font-weight:500' }, r.label + ' · ' + money(round2(ctot === 1 && !crows.length ? 0 : ctot)))),
+    crows.length ? h('div', null,
+      h('div', { class: 'pd-cat pd-cat-h' }, h('span', null, 'Kateqoriya'), h('span'), h('span', null, 'Satış'), h('span', { class: 'pd-hide-s' }, 'Qazanc'), h('span', null, 'Pay')),
+      crows.map(([k, o], i) => h('div', { class: 'pd-cat' },
+        h('div', { class: 'pd-cat-n' }, h('i', { style: 'background:' + CCOL[i % CCOL.length] }), h('div', null, h('b', null, k), h('em', null, `${o.n} sifariş · ${o.qty} əd.`))),
+        h('div', { class: 'track' }, h('div', { class: 'fill', style: `width:${Math.max(2, o.rev / cmax * 100)}%;background:${CCOL[i % CCOL.length]}` })),
+        h('b', { class: 'num' }, money(o.rev)),
+        h('span', { class: 'num pd-hide-s', style: 'color:' + (o.profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, (o.profit >= 0 ? '+' : '') + money(o.profit)),
+        h('span', { class: 'num muted' }, Math.round(o.rev / ctot * 100) + '%')))) : h('div', { class: 'empty' }, 'Bu dövrdə satış yoxdur.'));
 
   // 8) latest orders
   const recent = S.sales.slice(0, 6);
@@ -1031,8 +1048,8 @@ function viewPanel() {
       h('div', { class: 'pd-col' },
         h('div', { class: 'q3' }, stockCard),
         h('div', { class: 'q2' }, payCard),
-        h('div', { class: 'q6' }, bestCard),
-        h('div', { class: 'q7' }, catCard))));
+        h('div', { class: 'q6' }, bestCard))),
+    h('div', { class: 'pd-bottom' }, catCard));
 }
 function monthOptions() {
   const set = new Set(S.sales.map((s) => s.date.slice(0, 7)));
