@@ -777,3 +777,4 @@ button.stk-row{cursor:pointer}
   .pd-stat-main b { font-size: 20px; }
   .pd-title h1 { font-size: 24px; }
 }
+@media (min-width: 900px) { .install-card { display: none !important; } }
