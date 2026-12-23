@@ -822,9 +822,7 @@ function viewPanel() {
     }) : null
   );
   const stock = S.products.filter((p) => !p.archived);
-  const stockUnits = stock.reduce((t, p) => t + onHand(p), 0);
-  const stockCost = round2(stock.reduce((t, p) => t + onHand(p) * p.purchase_price, 0));
-  const stockValue = round2(stock.reduce((t, p) => t + onHand(p) * p.sale_price, 0));
+  const inv = invTotals(stock);
   const low = stock.filter((p) => !['Normal', 'Sifarişlə'].includes(stockStatus(p).label));
 
   const kpi = (label, value, sub, extra = {}) => h('div', { class: 'kpi' + (extra.hero ? ' hero' : ''), role: extra.onclick ? 'button' : null, onclick: extra.onclick || null, style: extra.onclick ? 'cursor:pointer' : null },
@@ -872,7 +870,7 @@ function viewPanel() {
           kpi('Sifarişlər', intf(cur.orders), money(cur.revenue) + ' satış' + (cur.returned ? ` · ${cur.returned} qaytarılıb` : ''), { delta: prev ? delta(cur.revenue, prev.revenue) : null, onclick: () => { S.orderFilter = 'all'; go('orders'); } }),
           kpi('Yoldadır', intf(cur.pendingCount), cur.pendingCount ? money(cur.pendingAmount) + ' dəyərində' : 'Yolda sifariş yoxdur', { onclick: () => { S.orderFilter = 'pending'; S.orderMonth = 'all'; go('orders'); } }),
           kpi('Gözlənilən köçürmə', money(exp.payout), exp.count ? `${exp.count} sifariş · +${money(exp.profit)}` : 'Açıq sifariş yoxdur', { onclick: ps.count ? () => { S.orderFilter = 'awaiting'; S.orderMonth = 'all'; go('orders'); } : null }),
-          kpi('Anbar (alış dəyəri)', money(stockCost), `${intf(stockUnits)} əd. · satışda ${money(stockValue)}` + (stock.some(onOrder) ? ` · +${stock.filter(onOrder).length} sifarişlə` : ''), { onclick: () => go('products') })),
+          kpi('Mal dəyəri (alış)', money(inv.all.cost), [`anbar ${money(inv.st.cost)}`, h('br'), `sifarişlə ${money(inv.od.cost)}`], { onclick: () => go('products') })),
         alerts.length ? h('div', { class: 'card alerts o3' }, alerts) : null,
         h('div', { class: 'card o6' }, h('div', { class: 'section-title' }, 'Məhsullar üzrə qazanc və marja'), topProducts(cur)),
         h('div', { class: 'card o7' }, h('div', { class: 'section-title' }, 'Kateqoriyalar üzrə satış'), categoryBars(r)))),
