@@ -1841,7 +1841,7 @@ function viewCash() {
     act('adj', 'Balansı düzəlt', () => openAdjust(b))) : null;
   // money put in / taken out, per person
   const people = [...moves.filter((m) => m.kind === 'deposit' || m.kind === 'withdraw').reduce((mp, m) => {
-    const k = m.person || 'Mən'; const o = mp.get(k) || { in: 0, out: 0 };
+    const k = (!m.person || m.person === 'Mən') ? myName() : m.person; const o = mp.get(k) || { in: 0, out: 0 };
     if (m.kind === 'deposit') o.in = round2(o.in + m.amount); else o.out = round2(o.out + m.amount);
     return mp.set(k, o);
   }, new Map())];
@@ -1913,9 +1913,9 @@ function openMoveForm(kind, m) {
   const date = h('input', { class: 'input', type: 'date', value: m?.date || localISO() });
   const wallet = walletSelect(m?.wallet);
   const dir = select([['bank', 'Bankdan → nağda (nağdlaşdırma)'], ['cash', 'Nağddan → banka (hesaba qoyma)']], m?.wallet || 'bank');
-  const names = [...new Set(['Mən', 'Ortaq', ...(S.cashMoves || []).map((x) => x.person).filter(Boolean)])];
+  const names = [...new Set([myName(), ...Object.values(S.settings?.people || {}), ...(S.cashMoves || []).map((x) => x.person).filter((x) => x && x !== 'Mən')])];
   const dl = h('datalist', { id: 'cash-people' }, names.map((n) => h('option', { value: n })));
-  const person = h('input', { class: 'input', list: 'cash-people', value: m?.person || 'Mən', maxlength: '40' });
+  const person = h('input', { class: 'input', list: 'cash-people', value: (!m?.person || m.person === 'Mən') ? myName() : m.person, maxlength: '40' });
   const note = h('input', { class: 'input', value: m?.note || '', placeholder: kind === 'deposit' ? 'Məs. mal almaq üçün' : kind === 'withdraw' ? 'Məs. şəxsi ehtiyac' : 'Qeyd', maxlength: '120' });
   let close;
   const save = async (ev) => {
@@ -1923,7 +1923,7 @@ function openMoveForm(kind, m) {
     if (kind === 'adjust' ? !a : !(a > 0)) return toast('Məbləği yaz');
     const row = { kind, amount: round2(a), date: date.value || localISO(), note: note.value.trim() || null, person: null, wallet: wallet.value, to_wallet: null };
     if (kind === 'transfer') { row.wallet = dir.value; row.to_wallet = dir.value === 'bank' ? 'cash' : 'bank'; }
-    if (kind === 'deposit' || kind === 'withdraw') row.person = person.value.trim() || 'Mən';
+    if (kind === 'deposit' || kind === 'withdraw') row.person = person.value.trim() || myName();
     ev.target.disabled = true;
     try {
       await run(async () => {
@@ -2145,6 +2145,7 @@ const fmtDT = (iso) => { const d = new Date(iso), p = (n) => String(n).padStart(
 const ACT = { insert: ['Əlavə etdi', 'ok'], update: ['Dəyişdi', 'info'], delete: ['Sildi', 'bad'], restore: ['Bərpa', 'warn'] };
 const TBL = { sales: 'Satış', products: 'Məhsul', expenses: 'Xərc', stock_purchases: 'Stok', cash_moves: 'Kassa', backups: 'Ehtiyat' };
 // names the owner gave to people (settings.people: user id -> name)
+const myName = () => personName(S.user.id) || 'Mən';
 const personName = (id) => (S.settings?.people || {})[id] || '';
 async function savePersonName(id, name) {
   const people = { ...(S.settings?.people || {}) };
