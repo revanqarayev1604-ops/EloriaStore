@@ -952,8 +952,9 @@ function viewPanel() {
     h('span', { class: 'pd-ic ' + cls }, icon(ic)),
     h('div', { class: 'pd-stat-main' }, h('span', { class: 'pd-stat-l' }, label), h('b', { class: 'num' + (String(value).startsWith('-') ? ' neg' : '') }, value), h('div', { class: 'pd-stat-sub' }, dl, sub ? h('span', null, sub) : null)),
     line ? sparkline(line, color) : null);
+  const ns = netSales(r);
   const kpis = h('div', { class: 'pd-kpis' },
-    stat('trend', 'teal', 'Ümumi satış', money(cur.revenue), prev ? delta(cur.revenue, prev.revenue) : null, prev ? null : cur.units + ' əd.', sp.rev, '#14b8a6', () => { S.orderFilter = 'all'; go('orders'); }),
+    stat('trend', 'teal', 'Xalis satış', money(ns.net), prev ? delta(ns.net, netSales(r.prev).net) : null, 'ümumi ' + money(ns.gross), sp.rev, '#14b8a6', () => { S.orderFilter = 'all'; go('orders'); }),
     stat('wallet', 'teal', 'Xalis mənfəət', money(cur.net), prev ? delta(cur.net, prev.net) : null, 'marja ' + pct(cur.margin), sp.net, '#14b8a6', openReportSheet),
     stat('orders', 'blue', 'Sifariş sayı', intf(cur.orders), prev ? delta(cur.orders, prev.orders) : null, cur.pendingCount ? cur.pendingCount + ' yolda' : null, sp.ord, '#3b82f6', () => { S.orderFilter = 'all'; go('orders'); }),
     stat('box', 'violet', 'Anbar dəyəri', money(inv.st.cost), null, intf(inv.st.units) + ' əd. · +' + inv.od.n + ' sifarişlə', null, null, () => go('stock')));
@@ -1050,6 +1051,7 @@ function viewPanel() {
         h('div', { class: 'q3' }, stockCard),
         h('div', { class: 'q2' }, payCard),
         h('div', { class: 'q6' }, bestCard))),
+    h('div', { class: 'pd-bottom' }, netSalesCard(r)),
     h('div', { class: 'pd-bottom' }, catCard));
 }
 function monthOptions() {
@@ -1115,6 +1117,44 @@ function salesChart(r) {
   });
   wrap.append(svg, tip);
   return wrap;
+}
+// what the customers paid, what Birmarket kept and what is left for the store, for one period
+function netSales(r) {
+  const o = { gross: 0, bm: 0, direct: 0, ded: 0, comm: 0, pay: 0, del: 0, over: 0, est: 0, estN: 0, n: 0 };
+  for (const s of S.sales) {
+    if (!inRange(s.date, r) || VOID.includes(s.status)) continue;
+    const c = saleCalc(s);
+    o.gross += c.revenue; o.n++;
+    if (isDirect(s)) { o.direct += c.revenue; continue; }
+    const comm = round2(c.revenue * (Number(c.product.commission_pct) || 0) / 100), pay = round2(c.revenue * (fees()[s.payment_method] ?? 1.5) / 100);
+    o.bm += c.revenue; o.ded += c.ded; o.comm += comm; o.pay += pay; o.del += c.est - comm - pay; o.over += c.over;
+    if (s.actual_deduction == null) { o.est += c.ded; o.estN++; }
+  }
+  for (const k of Object.keys(o)) if (k !== 'n' && k !== 'estN') o[k] = round2(o[k]);
+  o.net = round2(o.gross - o.ded);
+  return o;
+}
+function netSalesCard(r) {
+  const o = netSales(r);
+  const pc = (v, base) => base ? (Math.round(v / base * 1000) / 10).toString().replace('.', ',') + '%' : '0%';
+  const cell = (cls, label, value, sub) => h('div', { class: 'ns-cell ' + cls }, h('span', { class: 'ns-l' }, label), h('b', { class: 'num' }, value), h('span', { class: 'ns-s' }, sub));
+  const op = (t) => h('span', { class: 'ns-op', 'aria-hidden': 'true' }, t);
+  const part = (color, label, v) => h('div', { class: 'ns-part' }, h('span', { class: 'ns-pl' }, h('i', { style: 'background:' + color }), label), h('b', { class: 'num' }, money(v)), h('span', { class: 'ns-s' }, pc(v, o.bm)));
+  const W = o.ded || 1;
+  return h('div', { class: 'card pd-card pd-ns pd-cats' },
+    h('div', { class: 'pd-h' }, h('span', null, icon('wallet'), 'Satış və Birmarket tutulması'), h('span', { class: 'small muted', style: 'font-weight:500' }, r.label + ' · ' + o.n + ' sifariş')),
+    h('div', { class: 'ns-eq' },
+      cell('', 'Ümumi satış', money(o.gross), o.direct ? `Birmarket ${money(o.bm)} · əldən ${money(o.direct)}` : 'müştərilərin ödədiyi'),
+      op('−'),
+      cell('bad', 'Birmarket tutulması', money(o.ded), pc(o.ded, o.bm) + ' Birmarket satışının'),
+      op('='),
+      cell('ok', 'Xalis satış', money(o.net), 'sənə qalan pul')),
+    o.ded ? h('div', { class: 'ns-bar' },
+      h('i', { style: `width:${o.comm / W * 100}%;background:#8b5cf6` }), h('i', { style: `width:${o.pay / W * 100}%;background:#3b82f6` }), h('i', { style: `width:${Math.max(0, o.ded - o.comm - o.pay) / W * 100}%;background:#f59e0b` })) : null,
+    h('div', { class: 'ns-parts' },
+      part('#8b5cf6', 'Komissiya', o.comm), part('#3b82f6', 'Ödəniş haqqı', o.pay), part('#f59e0b', 'Çatdırılma', round2(o.ded - o.comm - o.pay))),
+    o.estN || o.over ? h('div', { class: 'small muted ns-note' }, [o.estN ? `${o.estN} sifarişin pulu hələ köçməyib: onların tutulması (${money(o.est)}) tarifə görə təxminidir.` : null,
+      o.over > 0 ? `Birmarket tarifdən ${money(o.over)} artıq tutub (çatdırılmaya daxildir).` : null].filter(Boolean).join(' ')) : null);
 }
 function categoryBars(r) {
   const m = new Map();

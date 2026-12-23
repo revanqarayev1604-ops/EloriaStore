@@ -842,3 +842,28 @@ button.stk-stat { cursor: pointer; }
 }
 @media (max-width: 639px) { .pm-cell > div { width: 100%; } .pm-l { font-size: 12px; } .pm-s { font-size: 11px; } }
 @media (max-width: 639px) { .pm-s { white-space: normal; line-height: 1.35; } }
+
+/* Panel: gross → Birmarket deduction → net */
+.ns-eq { display: grid; grid-template-columns: minmax(0, 1fr) 32px minmax(0, 1fr) 32px minmax(0, 1fr); align-items: stretch; gap: 10px; }
+.ns-cell { background: var(--bg); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; min-width: 0; }
+.ns-cell b { font-size: 22px; line-height: 1.25; }
+.ns-cell.bad b { color: var(--bad); } .ns-cell.ok { background: var(--primary-soft); } .ns-cell.ok b { color: var(--primary); }
+.ns-l { font-size: 13px; color: var(--muted); font-weight: 600; }
+.ns-s { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.ns-op { align-self: center; justify-self: center; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center; font-size: 18px; font-weight: 700; color: var(--muted); background: var(--card); }
+.ns-bar { display: flex; height: 8px; border-radius: 99px; overflow: hidden; gap: 2px; margin: 18px 0 4px; background: var(--bg); }
+.ns-bar i { display: block; height: 100%; }
+.ns-parts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 10px; }
+.ns-part { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; padding: 4px 8px; min-width: 0; }
+.ns-part + .ns-part { border-left: 1px solid var(--line); }
+.ns-part b { font-size: 16px; }
+.ns-pl { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.ns-pl i { width: 9px; height: 9px; border-radius: 3px; }
+.ns-note { text-align: center; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+@media (max-width: 639px) {
+  .ns-eq { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .ns-op { width: 26px; height: 26px; font-size: 15px; }
+  .ns-cell { flex-direction: row; justify-content: space-between; text-align: left; flex-wrap: wrap; padding: 12px 14px; }
+  .ns-cell b { font-size: 18px; order: 2; } .ns-cell .ns-l { order: 1; } .ns-cell .ns-s { order: 3; width: 100%; }
+  .ns-part b { font-size: 14px; } .ns-part .ns-s { white-space: normal; font-size: 11px; } .ns-pl { font-size: 12px; }
+}
