@@ -214,14 +214,14 @@ function invTotals(list = S.products.filter((p) => !p.archived)) {
   for (const o of [st, od]) { o.cost = round2(o.cost); o.sale = round2(o.sale); }
   return { st, od, all: { units: st.units + od.units, cost: round2(st.cost + od.cost), sale: round2(st.sale + od.sale) } };
 }
-function invTable(t = invTotals()) {
+function invTable(t = invTotals(), top = null) {
   const row = (k, sub, o, cls) => h('div', { class: 'inv-row' + (cls ? ' ' + cls : '') },
     h('div', { class: 'inv-k' }, h('b', null, k), h('span', null, sub)),
     h('span', { class: 'num' }, intf(o.units)), h('span', { class: 'num' }, money(o.cost)), h('span', { class: 'num' }, money(o.sale)));
-  return h('div', { class: 'card inv-card' },
+  return h('div', { class: 'card inv-card' }, top,
     h('div', { class: 'inv-row inv-head' }, h('span', null, 'Mal dəyəri'), h('span', null, 'Say'), h('span', null, 'Alış'), h('span', null, 'Satış')),
     row('Anbarda', 'əlimdə olan', t.st),
-    row('Sifarişlə', 'topdandan, 1-ər əd.', t.od),
+    row('Sifarişlə', 'topdandan', t.od),
     row('Ümumi', 'hamısı birlikdə', t.all, 'inv-total'));
 }
 function stockStatus(p) {
@@ -1426,8 +1426,6 @@ function viewProducts() {
   const outCount = visible.filter(isOut).length;
   const lowCount = active.filter((p) => stockStatus(p).label === 'Azalır').length;
   if (S.productCat === 'out' && !outCount) S.productCat = 'all';
-  const units = active.reduce((t, p) => t + onHand(p), 0);
-  const costV = round2(active.reduce((t, p) => t + onHand(p) * p.purchase_price, 0));
   const sortBy = S.productSort || 'stock';
   const rank = (x) => ({ Bitib: 0, Azalır: 1, Normal: 2, 'Sifarişlə': 3 }[stockStatus(x).label]);
   const cmp = {
@@ -1446,12 +1444,10 @@ function viewProducts() {
   const catCount = (c) => visible.filter((p) => p.category === c && (q || !isOut(p))).length;
   return h('div', null,
     topbar('Məhsullar', viewToggle('productView')),
-    h('div', { class: 'card prod-sum' },
-      stat('Məhsul', intf(active.length), cats.length + ' kateqoriya'),
-      stat('Anbarda', intf(units) + ' əd.', 'alış ' + money(costV)),
-      stat('Sifarişlə', intf(active.filter(onOrder).length) + ' məhsul', 'topdandan gətirilir'),
-      stat('Bitib / azalır', outCount + ' / ' + lowCount, outCount ? 'Bax →' : 'qaydasındadır', outCount ? () => { S.productCat = 'out'; render(); } : null, outCount ? 'bad' : '')),
-    invTable(invTotals(active)),
+    invTable(invTotals(active), h('div', { class: 'inv-top' },
+      h('div', null, h('b', { class: 'num' }, intf(active.length) + ' məhsul'), h('span', null, cats.length + ' kateqoriya')),
+      h(outCount ? 'button' : 'div', { class: 'inv-out' + (outCount ? ' bad' : ''), onclick: outCount ? () => { S.productCat = 'out'; render(); } : null },
+        outCount ? `Bitib ${outCount}${lowCount ? ' · azalır ' + lowCount : ''} →` : lowCount ? 'Azalır ' + lowCount : 'Stok qaydasındadır'))),
     h('div', { class: 'search', style: 'margin-top:12px' }, icon('search'), search),
     h('button', { class: 'btn primary block add-wide', onclick: () => openProductForm() }, icon('plus'), 'Yeni məhsul əlavə et'),
     h('div', { class: 'chips' },
