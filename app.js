@@ -218,7 +218,7 @@ function invTable(t = invTotals(), top = null) {
   const row = (k, sub, o, cls) => h('div', { class: 'inv-row' + (cls ? ' ' + cls : '') },
     h('div', { class: 'inv-k' }, h('b', null, k), h('span', null, sub)),
     h('span', { class: 'num' }, intf(o.units)), h('span', { class: 'num' }, money(o.cost)), h('span', { class: 'num' }, money(o.sale)));
-  return h('div', { class: 'card inv-card' }, top,
+  return h('div', { class: 'inv-card' }, top,
     h('div', { class: 'inv-row inv-head' }, h('span', null, 'Mal dəyəri'), h('span', null, 'Say'), h('span', null, 'Alış'), h('span', null, 'Satış')),
     row('Anbarda', 'əlimdə olan', t.st),
     row('Sifarişlə', 'topdandan', t.od),
@@ -1441,13 +1441,17 @@ function viewProducts() {
   const search = h('input', { class: 'input', type: 'search', placeholder: 'Məhsul və ya SKU axtar', value: S.productSearch });
   search.addEventListener('input', () => { S.productSearch = search.value; const pos = search.selectionStart; render(); const s2 = document.querySelector('.main input[type=search]'); if (s2) { s2.focus(); s2.setSelectionRange(pos, pos); } });
   const stat = (k, v, sub, onclick, cls) => h(onclick ? 'button' : 'div', { class: 'ps-cell' + (cls ? ' ' + cls : ''), onclick: onclick || null }, h('span', null, k), h('b', { class: 'num' }, v), sub ? h('em', { class: 'num' }, sub) : null);
+  const inv = invTotals(active);
   const catCount = (c) => visible.filter((p) => p.category === c && (q || !isOut(p))).length;
   return h('div', null,
     topbar('Məhsullar', viewToggle('productView')),
-    invTable(invTotals(active), h('div', { class: 'inv-top' },
-      h('div', null, h('b', { class: 'num' }, intf(active.length) + ' məhsul'), h('span', null, cats.length + ' kateqoriya')),
-      h(outCount ? 'button' : 'div', { class: 'inv-out' + (outCount ? ' bad' : ''), onclick: outCount ? () => { S.productCat = 'out'; render(); } : null },
-        outCount ? `Bitib ${outCount}${lowCount ? ' · azalır ' + lowCount : ''} →` : lowCount ? 'Azalır ' + lowCount : 'Stok qaydasındadır'))),
+    h('div', { class: 'card prod-box' },
+      h('div', { class: 'prod-sum' },
+        stat('Məhsul', intf(active.length), cats.length + ' kateqoriya'),
+        stat('Anbarda', intf(inv.st.units) + ' əd.', 'alış ' + money(inv.st.cost)),
+        stat('Sifarişlə', intf(inv.od.n) + ' məhsul', 'topdandan gətirilir'),
+        stat('Bitib / azalır', outCount + ' / ' + lowCount, outCount ? 'Bax →' : 'qaydasındadır', outCount ? () => { S.productCat = 'out'; render(); } : null, outCount ? 'bad' : '')),
+      invTable(inv)),
     h('div', { class: 'search', style: 'margin-top:12px' }, icon('search'), search),
     h('button', { class: 'btn primary block add-wide', onclick: () => openProductForm() }, icon('plus'), 'Yeni məhsul əlavə et'),
     h('div', { class: 'chips' },
