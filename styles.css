@@ -822,3 +822,7 @@ button.stk-stat { cursor: pointer; }
 .shop-done summary { cursor: pointer; font-weight: 600; font-size: 14px; display: flex; justify-content: space-between; align-items: center; }
 .inv-out { border: 0; background: var(--bg); color: var(--muted); font: inherit; font-size: 12.5px; font-weight: 600; padding: 7px 12px; border-radius: 999px; white-space: nowrap; }
 .inv-out.bad { background: var(--bad-soft); color: var(--bad); cursor: pointer; }
+.pd-ic.amber { background: #f59e0b; }
+.stk-kpis5 > :last-child { grid-column: 1 / -1; }
+@media (min-width: 1000px) { .stk-kpis5 { grid-template-columns: repeat(5, minmax(0, 1fr)); } .stk-kpis5 > :last-child { grid-column: auto; } }
+.stk-tabs2 + .pd-cats { margin-bottom: 14px; }

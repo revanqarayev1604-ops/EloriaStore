@@ -2251,20 +2251,12 @@ function viewStock() {
   const stat = (ic, cls, label, value, sub, onclick) => h(onclick ? 'button' : 'div', { class: 'card pd-stat stk-stat', onclick: onclick || null },
     h('span', { class: 'pd-ic ' + cls }, icon(ic)),
     h('div', { class: 'pd-stat-main' }, h('span', { class: 'pd-stat-l' }, label), h('b', { class: 'num' }, value), h('div', { class: 'pd-stat-sub' }, h('span', null, sub))));
-  const kpis = h('div', { class: 'pd-kpis' },
+  const kpis = h('div', { class: 'pd-kpis stk-kpis5' },
     stat('box', 'teal', 'Anbarda', intf(inv.st.units) + ' əd.', inv.st.n + ' məhsul', () => { S.stockTab = 'shelf'; render(); }),
     stat('wallet', 'teal', 'Alış dəyəri', money(inv.st.cost), 'anbardakı mal'),
     stat('trend', 'blue', 'Satış dəyəri', money(inv.st.sale), 'qazanc ≈ ' + money(round2(inv.st.sale - inv.st.cost))),
-    stat('orders', 'violet', 'Sifarişlə', intf(inv.od.n) + ' məhsul', 'alış ' + money(inv.od.cost)));
-  // goods value: shelf + made-to-order
-  const vrow = (k, sub, o, cls) => h('div', { class: 'stk-vrow' + (cls ? ' ' + cls : '') },
-    h('div', { class: 'pd-cat-n' }, h('div', null, h('b', null, k), h('em', null, sub))),
-    h('span', { class: 'num' }, intf(o.units)), h('span', { class: 'num' }, money(o.cost)), h('span', { class: 'num' }, money(o.sale)),
-    h('span', { class: 'num pd-hide-s', style: 'color:var(--ok)' }, '+' + money(round2(o.sale - o.cost))));
-  const valCard = h('div', { class: 'card pd-card' },
-    h('div', { class: 'pd-h' }, h('span', null, icon('wallet'), 'Ümumi mal dəyəri')),
-    h('div', { class: 'stk-vrow stk-vh' }, h('span', null, ''), h('span', null, 'Say'), h('span', null, 'Alış'), h('span', null, 'Satış'), h('span', { class: 'pd-hide-s' }, 'Qazanc ≈')),
-    vrow('Anbarda', 'əlimdə olan', inv.st), vrow('Sifarişlə', 'topdandan, 1-ər əd.', inv.od), vrow('Ümumi', 'hamısı birlikdə', inv.all, 'total'));
+    stat('orders', 'violet', 'Sifarişlə', intf(inv.od.n) + ' məhsul', 'alış ' + money(inv.od.cost), () => { S.stockTab = 'order'; render(); }),
+    stat('cash', 'amber', 'Ümumi mal dəyəri', money(inv.all.cost), 'satışda ' + money(inv.all.sale)));
   // stock per category
   const cm = [...active.filter((p) => !onOrder(p)).reduce((m, p) => {
     const o = m.get(p.category) || { units: 0, cost: 0, sale: 0, n: 0 }; const u = onHand(p);
@@ -2282,13 +2274,33 @@ function viewStock() {
         h('b', { class: 'num' }, money(round2(o.cost))),
         h('span', { class: 'num pd-hide-s' }, money(round2(o.sale))),
         h('span', { class: 'num muted' }, Math.round(o.cost / ctot * 100) + '%')))) : h('div', { class: 'empty' }, 'Anbarda mal yoxdur.'));
-  const TABS = [['buy', 'Alış siyahısı' + ((S.shop || []).filter((x) => !x.done).length ? ' · ' + S.shop.filter((x) => !x.done).length : '')], ['shelf', 'Anbardakı mallar'], ['moves', 'Hərəkətlər'], ['count', 'Sayım'], ['slow', 'Satılmayan']];
+  const TABS = [['buy', 'Alış siyahısı' + ((S.shop || []).filter((x) => !x.done).length ? ' · ' + S.shop.filter((x) => !x.done).length : '')], ['shelf', 'Anbardakı mallar'], ['order', 'Sifarişlə mallar'], ['cats', 'Kateqoriyalar'], ['moves', 'Hərəkətlər'], ['count', 'Sayım'], ['slow', 'Satılmayan']];
   const tabs = h('div', { class: 'chips stk-tabs2' }, TABS.map(([id, l]) => h('button', { class: 'chip' + (tab === id ? ' active' : ''), onclick: () => { S.stockTab = id; render(); } }, l)));
-  const body = tab === 'shelf' ? shelfCard() : tab === 'moves' ? stockMovesCard() : tab === 'count' ? stockCountCard() : tab === 'slow' ? slowCard() : shopCard();
+  requestAnimationFrame(() => { const b = tabs.querySelector('.active'); if (b) tabs.scrollLeft = b.offsetLeft - (tabs.clientWidth - b.offsetWidth) / 2; });
+  const body = tab === 'shelf' ? shelfCard() : tab === 'order' ? orderGoodsCard() : tab === 'cats' ? catCard : tab === 'moves' ? stockMovesCard() : tab === 'count' ? stockCountCard() : tab === 'slow' ? slowCard() : shopCard();
   return h('div', { class: 'pd' },
     h('div', { class: 'pd-top' }, h('div', { class: 'pd-title' }, h('h1', null, 'Anbar'), h('div', { class: 'small muted' }, 'Əlindəki mal, alış siyahısı və hərəkətlər'))),
-    kpis, tabs, body,
-    h('div', { class: 'stk-pair', style: 'margin-top:14px' }, valCard, catCard));
+    kpis, tabs, body);
+}
+// products bought from the wholesaler only when an order comes in
+function orderGoodsCard() {
+  const list = S.products.filter((p) => !p.archived && onOrder(p)).map((p) => {
+    const sold = S.sales.filter((x) => x.product_id === p.id && !VOID.includes(x.status));
+    return { p, n: sold.reduce((t, x) => t + x.qty, 0), last: sold.map((x) => x.date).sort().pop() };
+  }).sort((a, b) => b.p.purchase_price - a.p.purchase_price);
+  const inv = invTotals(list.map((x) => x.p)).od;
+  return h('div', { class: 'card section' },
+    h('div', { class: 'stk-head' }, h('div', null, h('div', { class: 'section-title', style: 'margin:0' }, 'Sifarişlə mallar'),
+      h('div', { class: 'small muted' }, `${list.length} məhsul · alış ${money(inv.cost)} · satış ${money(inv.sale)}`))),
+    h('div', { class: 'small muted', style: 'margin:4px 0 6px' }, 'Əldə saxlamırsan: sifariş gələndə topdandan alırsan. Alış pulu satışı qeyd edəndə kassadan çıxılır.'),
+    list.length ? h('div', { class: 'stk-list' }, list.map((x) => {
+      const prof = round2(x.p.sale_price - x.p.purchase_price);
+      return h('button', { class: 'stk-row', onclick: () => openProductDetail(x.p) },
+        productAvatar(x.p),
+        h('div', { class: 'item-main' }, h('div', { class: 'item-title' }, x.p.name),
+          h('div', { class: 'item-sub' }, `alış ${money(x.p.purchase_price)} · satış ${money(x.p.sale_price)}` + (x.n ? ` · ${x.n} dəfə satılıb` : ' · hələ satılmayıb') + (x.last ? ' · son ' + fmtDate(x.last) : ''))),
+        h('div', { class: 'stk-right' }, h('b', { class: 'num' }, money(x.p.sale_price)), h('span', { class: 'small num', style: 'color:' + (prof >= 0 ? 'var(--ok)' : 'var(--bad)') }, (prof >= 0 ? '+' : '') + money(prof) + ' fərq')));
+    })) : h('div', { class: 'empty' }, 'Sifarişlə satılan məhsul yoxdur. Məhsul formunda "Sifarişlə gətirirəm" seçə bilərsən.'));
 }
 // every shelf product that has stock, the most money tied up first
 function shelfCard() {
