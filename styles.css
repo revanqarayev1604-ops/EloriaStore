@@ -633,3 +633,6 @@ button.cash-row { cursor: pointer; } button.cash-row:active { background: var(--
 .inv-card{margin:0 16px;padding:2px 0 6px;border-top:1px solid var(--line)}
 .inv-head{padding-top:12px}
 @media (min-width:900px){.inv-card{margin:0 20px}.inv-row{grid-template-columns:minmax(0,2fr) .6fr 1fr 1fr}}
+.ps-val{position:relative;padding-top:4px}
+.ps-val::before{content:'';position:absolute;left:16px;right:16px;top:0;border-top:1px solid var(--line)}
+.ps-cell.tot b{color:var(--primary)}

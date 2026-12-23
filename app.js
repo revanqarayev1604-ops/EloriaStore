@@ -214,16 +214,6 @@ function invTotals(list = S.products.filter((p) => !p.archived)) {
   for (const o of [st, od]) { o.cost = round2(o.cost); o.sale = round2(o.sale); }
   return { st, od, all: { units: st.units + od.units, cost: round2(st.cost + od.cost), sale: round2(st.sale + od.sale) } };
 }
-function invTable(t = invTotals(), top = null) {
-  const row = (k, sub, o, cls) => h('div', { class: 'inv-row' + (cls ? ' ' + cls : '') },
-    h('div', { class: 'inv-k' }, h('b', null, k), h('span', null, sub)),
-    h('span', { class: 'num' }, intf(o.units)), h('span', { class: 'num' }, money(o.cost)), h('span', { class: 'num' }, money(o.sale)));
-  return h('div', { class: 'inv-card' }, top,
-    h('div', { class: 'inv-row inv-head' }, h('span', null, 'Mal dəyəri'), h('span', null, 'Say'), h('span', null, 'Alış'), h('span', null, 'Satış')),
-    row('Anbarda', 'əlimdə olan', t.st),
-    row('Sifarişlə', 'topdandan', t.od),
-    row('Ümumi', 'hamısı birlikdə', t.all, 'inv-total'));
-}
 function stockStatus(p) {
   if (onOrder(p)) return { label: 'Sifarişlə', cls: 'info' };
   const st = stockOf(p);
@@ -1451,7 +1441,11 @@ function viewProducts() {
         stat('Anbarda', intf(inv.st.units) + ' əd.', 'alış ' + money(inv.st.cost)),
         stat('Sifarişlə', intf(inv.od.n) + ' məhsul', 'topdandan gətirilir'),
         stat('Bitib / azalır', outCount + ' / ' + lowCount, outCount ? 'Bax →' : 'qaydasındadır', outCount ? () => { S.productCat = 'out'; render(); } : null, outCount ? 'bad' : '')),
-      invTable(inv)),
+      h('div', { class: 'prod-sum ps-val' },
+        stat('Anbar · alış dəyəri', money(inv.st.cost), 'satışda ' + money(inv.st.sale)),
+        stat('Sifarişlə · alış dəyəri', money(inv.od.cost), 'satışda ' + money(inv.od.sale)),
+        stat('Ümumi alış dəyəri', money(inv.all.cost), `${intf(inv.st.units)} anbar + ${intf(inv.od.n)} sifarişlə`, null, 'tot'),
+        stat('Ümumi satış dəyəri', money(inv.all.sale), intf(inv.all.units) + ' əd. birlikdə', null, 'tot'))),
     h('div', { class: 'search', style: 'margin-top:12px' }, icon('search'), search),
     h('button', { class: 'btn primary block add-wide', onclick: () => openProductForm() }, icon('plus'), 'Yeni məhsul əlavə et'),
     h('div', { class: 'chips' },
