@@ -1145,14 +1145,17 @@ function periodPicker() {
 function viewReport() {
   const r = periodRange(), cur = summarize(r), o = netSales(r);
   const pc = (v, base) => base ? (Math.round(v / base * 1000) / 10).toString().replace('.', ',') + '%' : '0%';
-  const outTot = round2(cur.cost + cur.expenses), res = round2(o.net - outTot);
+  const taxPaid = round2(S.expenses.filter((e) => e.type === 'Vergi' && inRange(e.date, r)).reduce((t, e) => t + e.amount, 0));
+  const otherExp = round2(cur.expenses - taxPaid);
+  const outTot = round2(cur.cost + cur.expenses), res = round2(o.net - outTot), pre = round2(res + taxPaid);
+  const taxDue = round2(o.gross * taxPct() / 100);
   const cell = (cls, label, value, sub) => h('div', { class: 'ns-cell ' + cls }, h('span', { class: 'ns-l' }, label), h('b', { class: 'num' }, value), h('span', { class: 'ns-s' }, sub));
   const op = (t) => h('span', { class: 'ns-op', 'aria-hidden': 'true' }, t);
   const top = h('div', { class: 'card pd-card' },
     h('div', { class: 'ns-eq' },
       cell('', 'Xalis gəliş', money(o.net), 'hesaba və kassaya gələn'),
       op('−'),
-      cell('bad', 'Çıxış', money(outTot), 'mal alışı və xərclər'),
+      cell('bad', 'Çıxış', money(outTot), taxPaid ? 'mal alışı, xərclər, vergi' : 'mal alışı və xərclər'),
       op('='),
       cell(res >= 0 ? 'ok' : 'bad neg', 'Xalis mənfəət', money(res), o.net ? 'marja ' + pc(res, o.net) : 'gəliş yoxdur')));
   // rows: label, sub, amount
@@ -1173,19 +1176,28 @@ function viewReport() {
   const outCard = h('div', { class: 'card pd-card rp-card' },
     h('div', { class: 'pd-h' }, h('span', null, h('span', { class: 'rp-badge out' }, '↑'), 'Çıxış'), h('span', { class: 'small muted', style: 'font-weight:500' }, (exps.length ? exps.reduce((t, [, v]) => t, 0) : '') + '')),
     line('Satılan malın alış dəyəri', `${cur.paidCount} satışın malı`, -cur.cost, 'neg'),
-    line('Xərclər', exps.length ? exps.length + ' növ' : 'bu dövrdə xərc yoxdur', -cur.expenses, 'neg'),
-    exps.map(([k, v]) => sub('#64748b', k, v, cur.expenses)),
+    line('Xərclər', exps.filter(([k]) => k !== 'Vergi').length ? exps.filter(([k]) => k !== 'Vergi').length + ' növ' : 'bu dövrdə xərc yoxdur', -otherExp, 'neg'),
+    exps.filter(([k]) => k !== 'Vergi').map(([k, v]) => sub('#64748b', k, v, otherExp)),
+    line('Vergi', taxPaid ? 'ödənilib' : 'bu dövrdə ödənilməyib', -taxPaid, 'neg'),
     h('div', { class: 'rp-fill' }),
     h('div', { class: 'rp-total out' }, h('span', null, 'Cəmi çıxış'), h('b', { class: 'num' }, money(-outTot))));
   outCard.querySelector('.pd-h > span:last-child').textContent = pc(outTot, o.net) + ' gəlişin';
   const notes = [o.pendN ? `${o.pendN} sifarişin pulu hələ köçməyib (${money(o.pend)} satış): "Pul köçdü" qeyd edəndə hesabata düşəcək.` : null,
     o.over > 0 ? `Birmarket tarifdən ${money(o.over)} artıq tutub — çatdırılmaya daxildir.` : null].filter(Boolean);
+  const taxCard = h('div', { class: 'card pd-card rp-tax' },
+    h('div', { class: 'pd-h' }, h('span', null, h('span', { class: 'rp-badge tax' }, '%'), 'Vergi'), h('span', { class: 'small muted', style: 'font-weight:500' }, `sadələşdirilmiş · ${String(taxPct()).replace('.', ',')}%`)),
+    h('div', { class: 'rp-tax-grid' },
+      h('div', null, h('span', null, 'Vergidən əvvəl mənfəət'), h('b', { class: 'num' }, money(pre))),
+      h('div', null, h('span', null, 'Ödənilmiş vergi'), h('b', { class: 'num', style: taxPaid ? 'color:var(--bad)' : 'color:var(--muted)' }, money(-taxPaid))),
+      h('div', null, h('span', null, 'Xalis mənfəət'), h('b', { class: 'num', style: 'color:' + (res >= 0 ? 'var(--ok)' : 'var(--bad)') }, money(res)))),
+    h('div', { class: 'small muted rp-tax-n' }, `Xatırlatma: ümumi satışın ${String(taxPct()).replace('.', ',')}%-i ≈ ${money(taxDue)}. Bu rəqəm hesaba qatılmır. Vergi bankdan tutulanda Xərclərə "Vergi" növü ilə yaz, burada real məbləğ görünəcək.`));
   return h('div', { class: 'pd' },
     h('div', { class: 'pd-top' },
       h('div', { class: 'pd-title' }, h('h1', null, 'Hesabat'), h('div', { class: 'small muted' }, 'Gəliş və çıxış · ' + r.label)),
       h('div', { class: 'pd-tools' }, periodPicker(), h('button', { class: 'btn sm', onclick: openReportSheet, title: 'PDF / Excel yüklə' }, icon('doc'), 'Yüklə'))),
     top,
     h('div', { class: 'rp-grid' }, inCard, outCard),
+    taxCard,
     notes.length ? h('div', { class: 'card rp-note small muted' }, notes.join(' ')) : null);
 }
 function categoryBars(r) {
@@ -1604,6 +1616,7 @@ function openSaleSheet(existing, orderFrom) {
 }
 
 /* ---------- Products ---------- */
+const taxPct = () => Number(S.settings?.tax_pct ?? 2);
 const lowMargin = () => (S.settings?.low_margin ?? 15) / 100;
 const marginTone = (m) => m == null ? 'muted' : m < 0 ? 'bad' : m < lowMargin() ? 'warn' : 'ok';
 function stockPill(p) {
@@ -2822,13 +2835,14 @@ function viewSettings() {
   const tierInputs = ts.map((t) => ({ min: h('input', { class: 'input', inputmode: 'decimal', value: String(t.min) }), ...Object.fromEntries(PACKAGES.map((p) => [p, h('input', { class: 'input', inputmode: 'decimal', value: String(t[p] ?? 0).replace('.', ',') })])) }));
   const payDays = h('input', { class: 'input', type: 'number', inputmode: 'numeric', min: '0', max: '60', value: String(payoutDays()) });
   const lowM = h('input', { class: 'input', inputmode: 'decimal', value: String(S.settings?.low_margin ?? 15).replace('.', ',') });
+  const taxP = h('input', { class: 'input', inputmode: 'decimal', value: String(taxPct()).replace('.', ',') });
   const newCat = h('input', { class: 'input', placeholder: 'Yeni kateqoriya' });
   const saveTariffs = async (e) => {
     const pf = Object.fromEntries(feeInputs.map(([k, i]) => [k, num(i.value) ?? 0]));
     const dt = tierInputs.map((t) => ({ min: num(t.min.value) ?? 0, ...Object.fromEntries(PACKAGES.map((p) => [p, num(t[p].value) ?? 0])) }));
     e.target.disabled = true;
     try {
-      await run(async () => { const { data, error } = await sb.from('settings').update({ payment_fees: pf, delivery_tiers: dt, low_margin: num(lowM.value) ?? 15, payout_business_days: Math.min(60, Math.max(0, parseInt(payDays.value, 10) || 0)), updated_at: new Date().toISOString() }).eq('user_id', S.user.id).select().single(); if (error) throw error; S.settings = data; }, 'Tariflər yadda saxlandı');
+      await run(async () => { const { data, error } = await sb.from('settings').update({ payment_fees: pf, delivery_tiers: dt, low_margin: num(lowM.value) ?? 15, tax_pct: Math.min(50, Math.max(0, num(taxP.value) ?? 2)), payout_business_days: Math.min(60, Math.max(0, parseInt(payDays.value, 10) || 0)), updated_at: new Date().toISOString() }).eq('user_id', S.user.id).select().single(); if (error) throw error; S.settings = data; }, 'Tariflər yadda saxlandı');
       render();
     } finally { e.target.disabled = false; }
   };
@@ -2860,6 +2874,7 @@ function viewSettings() {
       h('tbody', null, tierInputs.map((t) => h('tr', null, h('td', null, t.min), PACKAGES.map((p) => h('td', null, t[p]))))))),
     h('div', { class: 'section-title', style: 'margin-top:18px' }, 'Hədlər'),
     h('div', { class: 'row2' }, field('Aşağı marja həddi (%)', lowM, 'Bundan aşağı marja sarı görünür'), field('Ödəniş müddəti (iş günü)', payDays, 'Birmarket pulu neçə günə köçürür')),
+    h('div', { class: 'row2' }, field('Sadələşdirilmiş vergi (%)', taxP, 'Yalnız Hesabatda xatırlatma üçün'), h('div')),
     h('button', { class: 'btn primary block', style: 'margin-top:6px', onclick: saveTariffs }, 'Tarifləri yadda saxla'));
   const csvCard = h('div', { class: 'card section' },
     h('div', { class: 'section-title' }, 'Məlumatları yüklə (Excel / CSV)'),
