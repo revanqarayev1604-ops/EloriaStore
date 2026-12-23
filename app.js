@@ -481,7 +481,7 @@ function render() {
     h('div', { class: 'side-foot' },
       h('button', { class: 'link small', style: 'display:block;margin-bottom:6px', onclick: () => { const order = THEMES.map((t) => t[0]); const cur = localStorage.getItem('theme') || 'auto'; const nx = order[(order.indexOf(cur) + 1) % order.length]; localStorage.setItem('theme', nx); applyTheme(nx); render(); } },
         'Görünüş: ' + Object.fromEntries(THEMES)[localStorage.getItem('theme') || 'auto']),
-      S.user.email)
+      personName(S.user.id) || S.user.email)
   );
   const moreActive = ['expenses', 'cash', 'stock', 'calc', 'settings', 'more'].includes(S.view);
   const bottom = h('nav', { class: 'bottom-nav', 'aria-label': 'Əsas menyu' },
