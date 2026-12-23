@@ -617,3 +617,15 @@ button.cash-row { cursor: pointer; } button.cash-row:active { background: var(--
 .cash-dot.ok { background: var(--ok); } .cash-dot.bad { background: var(--bad); } .cash-dot.warn { background: var(--warn); }
 .cash-dot.info { background: var(--primary); } .cash-dot.direct { background: #7c3aed; } .cash-dot.muted { background: var(--line); border: 1.5px solid var(--muted); }
 @media (min-width: 900px) { .cash-acts { grid-template-columns: repeat(4, 1fr); } button.cash-row:hover { background: var(--bg); } }
+
+/* goods value: shelf vs made-to-order */
+.inv-card{margin-top:12px;padding:6px 16px}
+.inv-row{display:grid;grid-template-columns:minmax(0,1.4fr) .6fr 1fr 1fr;gap:8px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.inv-row>span{text-align:right;font-weight:600}
+.inv-head{border-top:0;padding-bottom:4px}
+.inv-head>span{font-size:12px;color:var(--muted);font-weight:600}
+.inv-head>span:first-child{text-align:left;color:var(--fg);font-size:14px;font-weight:700}
+.inv-k{min-width:0;display:flex;flex-direction:column}
+.inv-k span{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.inv-total>span,.inv-total b{font-weight:800}
+.inv-total{border-top:1.5px solid var(--line)}

@@ -204,6 +204,26 @@ function stockOf(p) { return (p.purchased_qty || 0) - soldQty(p.id); }
 // bought from the wholesaler only when an order comes in: no stock is kept
 const onOrder = (p) => !!p && p.sourcing === 'order';
 const onHand = (p) => onOrder(p) ? 0 : Math.max(0, stockOf(p));
+// goods value split: what is on the shelf vs. what is listed and bought only on order (1 unit each)
+function invTotals(list = S.products.filter((p) => !p.archived)) {
+  const st = { n: 0, units: 0, cost: 0, sale: 0 }, od = { n: 0, units: 0, cost: 0, sale: 0 };
+  for (const p of list) {
+    if (onOrder(p)) { od.n++; od.units++; od.cost += p.purchase_price; od.sale += p.sale_price; }
+    else { const u = onHand(p); if (u > 0) st.n++; st.units += u; st.cost += u * p.purchase_price; st.sale += u * p.sale_price; }
+  }
+  for (const o of [st, od]) { o.cost = round2(o.cost); o.sale = round2(o.sale); }
+  return { st, od, all: { units: st.units + od.units, cost: round2(st.cost + od.cost), sale: round2(st.sale + od.sale) } };
+}
+function invTable(t = invTotals()) {
+  const row = (k, sub, o, cls) => h('div', { class: 'inv-row' + (cls ? ' ' + cls : '') },
+    h('div', { class: 'inv-k' }, h('b', null, k), h('span', null, sub)),
+    h('span', { class: 'num' }, intf(o.units)), h('span', { class: 'num' }, money(o.cost)), h('span', { class: 'num' }, money(o.sale)));
+  return h('div', { class: 'card inv-card' },
+    h('div', { class: 'inv-row inv-head' }, h('span', null, 'Mal dəyəri'), h('span', null, 'Say'), h('span', null, 'Alış'), h('span', null, 'Satış')),
+    row('Anbarda', 'əlimdə olan', t.st),
+    row('Sifarişlə', 'topdandan, 1-ər əd.', t.od),
+    row('Ümumi', 'hamısı birlikdə', t.all, 'inv-total'));
+}
 function stockStatus(p) {
   if (onOrder(p)) return { label: 'Sifarişlə', cls: 'info' };
   const st = stockOf(p);
@@ -862,7 +882,7 @@ function viewPanel() {
           kpi('Sifarişlər', intf(cur.orders), money(cur.revenue) + ' satış' + (cur.returned ? ` · ${cur.returned} qaytarılıb` : ''), { delta: prev ? delta(cur.revenue, prev.revenue) : null, onclick: () => { S.orderFilter = 'all'; go('orders'); } }),
           kpi('Yoldadır', intf(cur.pendingCount), cur.pendingCount ? money(cur.pendingAmount) + ' dəyərində' : 'Yolda sifariş yoxdur', { onclick: () => { S.orderFilter = 'pending'; S.orderMonth = 'all'; go('orders'); } }),
           kpi('Gözlənilən köçürmə', money(exp.payout), exp.count ? `${exp.count} sifariş · +${money(exp.profit)}` : 'Açıq sifariş yoxdur', { onclick: ps.count ? () => { S.orderFilter = 'awaiting'; S.orderMonth = 'all'; go('orders'); } : null }),
-          kpi('Anbar (alış dəyəri)', money(stockCost), `${intf(stockUnits)} əd. · satışda ${money(stockValue)}`, { onclick: () => go('products') })),
+          kpi('Anbar (alış dəyəri)', money(stockCost), `${intf(stockUnits)} əd. · satışda ${money(stockValue)}` + (stock.some(onOrder) ? ` · +${stock.filter(onOrder).length} sifarişlə` : ''), { onclick: () => go('products') })),
         alerts.length ? h('div', { class: 'card alerts o3' }, alerts) : null,
         h('div', { class: 'card o6' }, h('div', { class: 'section-title' }, 'Məhsullar üzrə qazanc və marja'), topProducts(cur)),
         h('div', { class: 'card o7' }, h('div', { class: 'section-title' }, 'Kateqoriyalar üzrə satış'), categoryBars(r)))),
@@ -1408,7 +1428,6 @@ function viewProducts() {
   if (S.productCat === 'out' && !outCount) S.productCat = 'all';
   const units = active.reduce((t, p) => t + onHand(p), 0);
   const costV = round2(active.reduce((t, p) => t + onHand(p) * p.purchase_price, 0));
-  const saleV = round2(active.reduce((t, p) => t + onHand(p) * p.sale_price, 0));
   const sortBy = S.productSort || 'stock';
   const rank = (x) => ({ Bitib: 0, Azalır: 1, Normal: 2, 'Sifarişlə': 3 }[stockStatus(x).label]);
   const cmp = {
@@ -1430,8 +1449,9 @@ function viewProducts() {
     h('div', { class: 'card prod-sum' },
       stat('Məhsul', intf(active.length), cats.length + ' kateqoriya'),
       stat('Anbarda', intf(units) + ' əd.', 'alış ' + money(costV)),
-      stat('Satış dəyəri', money(saleV), 'anbardakı mal'),
+      stat('Sifarişlə', intf(active.filter(onOrder).length) + ' məhsul', 'topdandan gətirilir'),
       stat('Bitib / azalır', outCount + ' / ' + lowCount, outCount ? 'Bax →' : 'qaydasındadır', outCount ? () => { S.productCat = 'out'; render(); } : null, outCount ? 'bad' : '')),
+    invTable(invTotals(active)),
     h('div', { class: 'search', style: 'margin-top:12px' }, icon('search'), search),
     h('button', { class: 'btn primary block add-wide', onclick: () => openProductForm() }, icon('plus'), 'Yeni məhsul əlavə et'),
     h('div', { class: 'chips' },
