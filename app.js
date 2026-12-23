@@ -130,6 +130,8 @@ const ICONS = {
   more: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>',
   plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
   wallet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7H5a2 2 0 0 1 0-4h13v4"/><path d="M3 5v14a2 2 0 0 0 2 2h15V7"/><circle cx="16" cy="14" r="1.5"/></svg>',
+  trend: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>',
+  calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>',
   stock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V8l9-5 9 5v13"/><path d="M7 21v-8h10v8"/><path d="M7 17h10"/></svg>',
   cash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg>',
   calc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8M8 11h.01M12 11h.01M16 11h.01M8 15h.01M12 15h.01M16 15h.01M8 19h8"/></svg>',
@@ -810,76 +812,227 @@ function delta(cur, prev) {
 }
 
 /* ---------- Panel ---------- */
+// time buckets for the small KPI lines: days of the period up to today (months for "all", last 7 days for "today")
+function sparkKeys(r) {
+  const today = localISO();
+  if (S.period === 'all') { const ks = []; const d = new Date(); for (let i = 11; i >= 0; i--) { const x = new Date(d.getFullYear(), d.getMonth() - i, 1); ks.push(localISO(x).slice(0, 7)); } return { keys: ks, month: true }; }
+  let from = S.period === 'today' ? addDays(today, -6) : r.from; const to = r.to < today ? r.to : today;
+  const ks = []; for (let d = from; d <= to; d = addDays(d, 1)) ks.push(d);
+  return { keys: ks.length > 1 ? ks : [addDays(to, -1), to], month: false };
+}
+function sparkSeries(r) {
+  const { keys, month } = sparkKeys(r);
+  const k = (iso) => (month ? String(iso).slice(0, 7) : String(iso).slice(0, 10));
+  const idx = new Map(keys.map((x, i) => [x, i]));
+  const rev = keys.map(() => 0), ord = keys.map(() => 0), net = keys.map(() => 0);
+  for (const s of S.sales) {
+    if (!VOID.includes(s.status) && idx.has(k(s.date))) { const i = idx.get(k(s.date)); rev[i] += saleCalc(s).revenue; ord[i]++; }
+    if (isPaid(s) && idx.has(k(s.payout_date))) net[idx.get(k(s.payout_date))] += saleCalc(s).profit;
+  }
+  for (const e of S.expenses) if (idx.has(k(e.date))) net[idx.get(k(e.date))] -= e.amount;
+  return { rev, ord, net };
+}
+const SVGNS = 'http://www.w3.org/2000/svg';
+const svgEl = (tag, a = {}) => { const e = document.createElementNS(SVGNS, tag); for (const k in a) e.setAttribute(k, a[k]); return e; };
+function sparkline(vals, color) {
+  const W = 96, H = 40, n = vals.length, max = Math.max(...vals), min = Math.min(0, ...vals), span = (max - min) || 1;
+  const pts = vals.map((v, i) => [(i / Math.max(1, n - 1)) * W, H - 3 - ((v - min) / span) * (H - 8)]);
+  const line = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
+  const id = 'sg' + Math.random().toString(36).slice(2, 8);
+  const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, class: 'pd-spark', 'aria-hidden': 'true', preserveAspectRatio: 'none' });
+  const g = svgEl('linearGradient', { id, x1: 0, y1: 0, x2: 0, y2: 1 });
+  g.append(svgEl('stop', { offset: '0', 'stop-color': color, 'stop-opacity': '.35' }), svgEl('stop', { offset: '1', 'stop-color': color, 'stop-opacity': '0' }));
+  const defs = svgEl('defs'); defs.append(g);
+  svg.append(defs, svgEl('path', { d: line + ` L${W} ${H} L0 ${H} Z`, fill: `url(#${id})` }), svgEl('path', { d: line, fill: 'none', stroke: color, 'stroke-width': '2', 'stroke-linejoin': 'round', 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }));
+  return svg;
+}
+// sales per day over the last N days, as an area line
+function dynamicsChart(days) {
+  const today = localISO(), keys = [];
+  for (let i = days - 1; i >= 0; i--) keys.push(addDays(today, -i));
+  const idx = new Map(keys.map((x, i) => [x, i]));
+  const vals = keys.map(() => 0), cnt = keys.map(() => 0);
+  for (const s of S.sales) if (!VOID.includes(s.status) && idx.has(s.date)) { const i = idx.get(s.date); vals[i] = round2(vals[i] + saleCalc(s).revenue); cnt[i]++; }
+  const raw = Math.max(1, ...vals);
+  const mag = Math.pow(10, Math.floor(Math.log10(raw / 4)));
+  const step = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((st) => st * 4 >= raw), ticks = Math.ceil(raw / step), max = step * ticks;
+  const vw = window.innerWidth || 600;
+  const W = Math.round(vw >= 1100 ? Math.min(760, (Math.min(vw - 240, 1240) - 64) * 0.63 - 40) : vw >= 900 ? (vw - 240 - 64) - 40 : Math.max(300, vw - 64));
+  const H = Math.round(Math.max(190, Math.min(250, W * 0.36))), padL = 44, padR = 12, padB = 24, padT = 14;
+  const x = (i) => padL + (i / Math.max(1, keys.length - 1)) * (W - padL - padR);
+  const y = (v) => H - padB - (v / max) * (H - padB - padT);
+  const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Satış dinamikası' });
+  for (let i = 0; i <= ticks; i++) {
+    const v = step * i; svg.append(svgEl('line', { x1: padL, x2: W - padR, y1: y(v), y2: y(v), class: 'gridline' }));
+    const t = svgEl('text', { x: padL - 8, y: y(v) + 4, 'text-anchor': 'end', class: 'axis' }); t.textContent = (v >= 1000 ? (v / 1000).toLocaleString('az') + 'k' : String(Math.round(v * 10) / 10).replace('.', ',')) + ' ₼'; svg.append(t);
+  }
+  const every = Math.ceil(keys.length / (W < 420 ? 5 : 8));
+  keys.forEach((k, i) => { if (i % every === 0 || i === keys.length - 1) { if (i !== keys.length - 1 && keys.length - 1 - i < every / 2) return; const t = svgEl('text', { x: x(i), y: H - 6, 'text-anchor': i === 0 ? 'start' : i === keys.length - 1 ? 'end' : 'middle', class: 'axis' }); t.textContent = k.slice(8) + '.' + k.slice(5, 7); svg.append(t); } });
+  const pts = vals.map((v, i) => [x(i), y(v)]);
+  const line = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
+  const g = svgEl('linearGradient', { id: 'dyng', x1: 0, y1: 0, x2: 0, y2: 1 });
+  g.append(svgEl('stop', { offset: '0', 'stop-color': 'var(--primary)', 'stop-opacity': '.28' }), svgEl('stop', { offset: '1', 'stop-color': 'var(--primary)', 'stop-opacity': '0' }));
+  const defs = svgEl('defs'); defs.append(g); svg.append(defs);
+  svg.append(svgEl('path', { d: line + ` L${x(keys.length - 1)} ${y(0)} L${x(0)} ${y(0)} Z`, fill: 'url(#dyng)' }));
+  svg.append(svgEl('path', { d: line, fill: 'none', stroke: 'var(--primary)', 'stroke-width': '2.5', 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+  if (keys.length <= 31) pts.forEach((p, i) => { if (vals[i]) svg.append(svgEl('circle', { cx: p[0], cy: p[1], r: 4, fill: 'var(--card)', stroke: 'var(--primary)', 'stroke-width': '2.5' })); });
+  const wrap = h('div', { class: 'chart pd-chart' });
+  const tip = h('div', { class: 'chart-tip hidden' });
+  const dot = svgEl('circle', { r: 5.5, fill: 'var(--primary)', stroke: 'var(--card)', 'stroke-width': '2.5', class: 'hidden' }); svg.append(dot);
+  const slot = (W - padL - padR) / Math.max(1, keys.length - 1);
+  keys.forEach((k, i) => {
+    const hit = svgEl('rect', { x: x(i) - slot / 2, width: slot, y: 0, height: H - padB, fill: 'transparent' });
+    const show = () => {
+      tip.textContent = `${fmtDate(k)}: ${money(vals[i])}` + (cnt[i] ? ` · ${cnt[i]} sifariş` : '');
+      tip.style.left = (x(i) / W * 100) + '%'; tip.style.top = (y(vals[i]) / H * 100) + '%'; tip.classList.remove('hidden');
+      dot.setAttribute('cx', x(i)); dot.setAttribute('cy', y(vals[i])); dot.classList.remove('hidden');
+    };
+    hit.addEventListener('pointerenter', show); hit.addEventListener('pointerdown', show);
+    hit.addEventListener('pointerleave', () => { tip.classList.add('hidden'); dot.classList.add('hidden'); });
+    svg.append(hit);
+  });
+  wrap.append(svg, tip);
+  return { el: wrap, total: round2(vals.reduce((t, v) => t + v, 0)), orders: cnt.reduce((t, v) => t + v, 0) };
+}
+// where the money from paid sales went: profit, goods, Birmarket, expenses
+function moneySplitCard(cur) {
+  const base = cur.pRev;
+  const parts = [
+    ['Mənfəət', Math.max(0, cur.net), 'var(--primary)'],
+    ['Mal alışı', cur.cost, '#3b82f6'],
+    ['Birmarket', cur.deductions, '#f59e0b'],
+    ['Xərclər', cur.expenses, '#8b5cf6']
+  ].filter((p) => p[1] > 0);
+  const tot = parts.reduce((t, p) => t + p[1], 0);
+  const card = h('div', { class: 'card pd-card pd-split' }, h('div', { class: 'pd-h' }, h('span', null, 'Gəlir hara gedir?'), h('button', { class: 'link small', onclick: openReportSheet }, 'Ətraflı bax →')));
+  if (!tot) { card.append(h('div', { class: 'empty' }, 'Bu dövrdə pulu köçmüş satış yoxdur.')); return card; }
+  const R = 52, C = 2 * Math.PI * R; let off = 0;
+  const svg = svgEl('svg', { viewBox: '0 0 140 140', class: 'pd-donut-svg', 'aria-hidden': 'true' });
+  svg.append(svgEl('circle', { cx: 70, cy: 70, r: R, fill: 'none', stroke: 'var(--bg)', 'stroke-width': 18 }));
+  for (const [, v, col] of parts) {
+    const len = v / tot * C, gap = parts.length > 1 ? Math.min(3, len / 3) : 0;
+    svg.append(svgEl('circle', { cx: 70, cy: 70, r: R, fill: 'none', stroke: col, 'stroke-width': 18, 'stroke-dasharray': `${Math.max(0.01, len - gap)} ${C}`, 'stroke-dashoffset': -off, transform: 'rotate(-90 70 70)' }));
+    off += len;
+  }
+  const loss = cur.net < 0;
+  card.append(h('div', { class: 'pd-split-body' },
+    h('div', { class: 'pd-donut' }, svg, h('div', { class: 'pd-donut-c' }, h('b', { class: 'num' }, money(base)), h('span', null, 'köçən satış'))),
+    h('div', { class: 'pd-legend' },
+      parts.map(([k, v, col]) => h('div', { class: 'pd-leg' }, h('i', { style: 'background:' + col }), h('span', null, k), h('b', { class: 'num' }, money(v)), h('em', { class: 'num' }, Math.round(v / tot * 100) + '%'))),
+      loss ? h('div', { class: 'pd-leg loss' }, h('i'), h('span', null, 'Ziyan'), h('b', { class: 'num' }, money(cur.net)), h('em')) : null)));
+  return card;
+}
 function viewPanel() {
   const r = periodRange();
   const cur = summarize(r);
   const prev = r.prev ? summarize(r.prev) : null;
   const months = monthOptions();
-  const periodChips = h('div', { class: 'chips' },
-    [['today', 'Bu gün'], ['week', 'Bu həftə'], ['month', 'Bu ay'], ['all', 'Bütün dövr']].map(([id, l]) =>
-      h('button', { class: 'chip' + (S.period === id ? ' active' : ''), onclick: () => { S.period = id; render(); } }, l)),
-    months.length ? select([['', 'Başqa ay…'], ...months], S.period === 'custom' ? S.customMonth : '', {
-      class: 'chip' + (S.period === 'custom' ? ' active' : ''), 'aria-label': 'Ay seç',
-      onchange: (e) => { if (e.target.value) { S.period = 'custom'; S.customMonth = e.target.value; render(); } }
-    }) : null
-  );
-  const stock = S.products.filter((p) => !p.archived);
-  const inv = invTotals(stock);
-  const low = stock.filter((p) => !['Normal', 'Sifarişlə'].includes(stockStatus(p).label));
-
-  const kpi = (label, value, sub, extra = {}) => h('div', { class: 'kpi' + (extra.hero ? ' hero' : ''), role: extra.onclick ? 'button' : null, onclick: extra.onclick || null, style: extra.onclick ? 'cursor:pointer' : null },
-    h('div', { class: 'label' }, label, extra.delta || null), h('div', { class: 'value num' }, value), sub ? h('div', { class: 'sub num' }, sub) : null);
-
-  const seedCard = null;
+  const pval = S.period === 'custom' ? 'm:' + S.customMonth : S.period;
+  const periodSel = h('label', { class: 'pd-period' }, icon('calendar'),
+    select([['today', 'Bu gün'], ['week', 'Bu həftə'], ['month', 'Bu ay'], ['all', 'Bütün dövr'], ...months.map(([v, l]) => ['m:' + v, l])], pval, {
+      'aria-label': 'Dövr', onchange: (e) => { const v = e.target.value; if (v.startsWith('m:')) { S.period = 'custom'; S.customMonth = v.slice(2); } else S.period = v; render(); } }));
+  const me = personName(S.user.id) || S.user.email;
+  const head = h('div', { class: 'pd-top' },
+    h('div', { class: 'pd-title' }, h('h1', null, 'Panel'), h('div', { class: 'small muted' }, 'Mağazanın ümumi göstəriciləri · ' + r.label)),
+    h('div', { class: 'pd-tools' }, periodSel,
+      h('button', { class: 'btn sm', onclick: openReportSheet, title: 'Hesabat yüklə (PDF / Excel)' }, icon('doc'), h('span', { class: 'pd-hide-s' }, 'Hesabat')),
+      h('button', { class: 'pd-avatar', title: me, onclick: () => go('more') }, initials(me))));
 
   const installCard = S.installPrompt ? h('div', { class: 'card install-card', style: 'margin-bottom:16px' },
     logoMark('width:40px;height:40px;border-radius:12px'),
     h('div', { style: 'flex:1' }, h('div', { style: 'font-weight:700' }, 'Ana ekrana əlavə et'), h('div', { class: 'small muted' }, 'Tətbiq kimi bir toxunuşla aç.')),
-    h('button', { class: 'btn primary sm', onclick: async () => { S.installPrompt.prompt(); await S.installPrompt.userChoice; S.installPrompt = null; render(); } }, 'Əlavə et')
-  ) : null;
+    h('button', { class: 'btn primary sm', onclick: async () => { S.installPrompt.prompt(); await S.installPrompt.userChoice; S.installPrompt = null; render(); } }, 'Əlavə et')) : null;
 
-  const over = cur.overcharged;
-  const ps = payoutSummary();
-  const exp = expectedSummary();
-  const totalCosts = round2(cur.payout - cur.net);
-  const heroStat = (k, v) => h('div', null, h('span', null, k), h('b', { class: 'num' }, v));
-  const hero = h('div', { class: 'kpi hero dash-hero' },
-    h('div', { class: 'label' }, 'Xalis mənfəət · ' + r.label, prev ? delta(cur.net, prev.net) : null),
-    h('div', { class: 'value num' }, money(cur.net)),
-    h('div', { class: 'hero-stats' }, heroStat('Gəlir (köçən)', money(cur.payout)), heroStat('Alış + xərclər', money(totalCosts)), heroStat('Marja', pct(cur.margin))));
+  // 1) four headline cards
+  const sp = sparkSeries(r);
+  const stock = S.products.filter((p) => !p.archived);
+  const inv = invTotals(stock);
+  const stat = (ic, cls, label, value, dl, sub, line, color, onclick) => h('button', { class: 'card pd-stat', onclick },
+    h('span', { class: 'pd-ic ' + cls }, icon(ic)),
+    h('div', { class: 'pd-stat-main' }, h('span', { class: 'pd-stat-l' }, label), h('b', { class: 'num' + (String(value).startsWith('-') ? ' neg' : '') }, value), h('div', { class: 'pd-stat-sub' }, dl, sub ? h('span', null, sub) : null)),
+    line ? sparkline(line, color) : null);
+  const kpis = h('div', { class: 'pd-kpis' },
+    stat('trend', 'teal', 'Ümumi satış', money(cur.revenue), prev ? delta(cur.revenue, prev.revenue) : null, prev ? null : cur.units + ' əd.', sp.rev, '#14b8a6', () => { S.orderFilter = 'all'; go('orders'); }),
+    stat('wallet', 'teal', 'Xalis mənfəət', money(cur.net), prev ? delta(cur.net, prev.net) : null, 'marja ' + pct(cur.margin), sp.net, '#14b8a6', openReportSheet),
+    stat('orders', 'blue', 'Sifariş sayı', intf(cur.orders), prev ? delta(cur.orders, prev.orders) : null, cur.pendingCount ? cur.pendingCount + ' yolda' : null, sp.ord, '#3b82f6', () => { S.orderFilter = 'all'; go('orders'); }),
+    stat('box', 'violet', 'Anbar dəyəri', money(inv.st.cost), null, intf(inv.st.units) + ' əd. · +' + inv.od.n + ' sifarişlə', null, null, () => go('stock')));
+
+  // 2) warnings that need action
+  const over = cur.overcharged, ps = payoutSummary(), exp = expectedSummary();
   const alert = (cls, text, onclick) => h('button', { class: 'alert-row ' + cls, onclick: onclick || null, disabled: onclick ? null : true }, h('span', { class: 'adot' }), h('span', { class: 'atext' }, text), onclick ? icon('chev') : null);
   const alerts = [
     ps.overdue.length ? alert('bad', `${ps.overdue.length} sifarişin pulu ${payoutDays()} iş günündə köçməyib (${money(ps.overdue.reduce((t, x) => t + x.c.payout, 0))})`, () => { S.orderFilter = 'awaiting'; go('orders'); }) : null,
-    over.length ? alert('warn', `Birmarket ${over.length} sifarişdə tarifdən artıq tutub (${money(over.reduce((t, s) => t + saleCalc(s).over, 0))})`) : null,
-    low.length ? alert('warn', `${low.length} məhsul bitib və ya azalır`, () => openLowStock(low)) : null
+    over.length ? alert('warn', `Birmarket ${over.length} sifarişdə tarifdən artıq tutub (${money(over.reduce((t, s) => t + saleCalc(s).over, 0))})`) : null
   ].filter(Boolean);
-  const reportBtn = h('button', { class: 'btn sm', onclick: openReportSheet, title: 'Hesabat yüklə (PDF / Excel)' }, icon('doc'), 'Hesabat');
-  return h('div', { class: 'dash' },
-    topbar('Panel', reportBtn),
-    installCard, seedCard,
-    periodChips,
-    h('div', { class: 'dash-grid' },
-      h('div', { class: 'dash-col' },
-        h('div', { class: 'o1' }, hero),
-        h('div', { class: 'o1' }, cashCard()),
-        h('div', { class: 'o4' }, incomeExpenseCard(cur, r)),
-        h('div', { class: 'card o5' },
-          h('div', { class: 'section-title' }, S.period === 'all' ? 'Aylıq satış' : 'Günlük satış', h('span', { class: 'small muted', style: 'font-weight:500' }, money(cur.revenue))),
-          h('div', { class: 'legend' }, h('span', null, h('i', { style: 'background:var(--primary)' }), 'Çatdırılıb'), h('span', null, h('i', { style: 'background:var(--pending)' }), 'Yoldadır')),
-          salesChart(r))),
-      h('div', { class: 'dash-col' },
-        h('div', { class: 'kpis kpis-2 o2' },
-          kpi('Sifarişlər', intf(cur.orders), money(cur.revenue) + ' satış' + (cur.returned ? ` · ${cur.returned} qaytarılıb` : ''), { delta: prev ? delta(cur.revenue, prev.revenue) : null, onclick: () => { S.orderFilter = 'all'; go('orders'); } }),
-          kpi('Yoldadır', intf(cur.pendingCount), cur.pendingCount ? money(cur.pendingAmount) + ' dəyərində' : 'Yolda sifariş yoxdur', { onclick: () => { S.orderFilter = 'pending'; S.orderMonth = 'all'; go('orders'); } }),
-          kpi('Gözlənilən köçürmə', money(exp.payout), exp.count ? `${exp.count} sifariş · +${money(exp.profit)}` : 'Açıq sifariş yoxdur', { onclick: ps.count ? () => { S.orderFilter = 'awaiting'; S.orderMonth = 'all'; go('orders'); } : null }),
-          kpi('Mal dəyəri (alış)', money(inv.all.cost), [`anbar ${money(inv.st.cost)}`, h('br'), `sifarişlə ${money(inv.od.cost)}`], { onclick: () => go('products') })),
-        alerts.length ? h('div', { class: 'card alerts o3' }, alerts) : null,
-        h('div', { class: 'card o6' }, h('div', { class: 'section-title' }, 'Məhsullar üzrə qazanc və marja'), topProducts(cur)),
-        h('div', { class: 'card o7' }, h('div', { class: 'section-title' }, 'Kateqoriyalar üzrə satış'), categoryBars(r)))),
-    h('div', { class: 'section dash-recent' },
-      h('div', { class: 'section-title' }, 'Son satışlar', h('button', { class: 'link small', onclick: () => go('orders') }, 'Hamısı')),
-      saleList(S.sales.slice(0, 6)))
-  );
+
+  // 3) sales over time
+  const days = S.dynDays || 30;
+  const dyn = dynamicsChart(days);
+  const dynCard = h('div', { class: 'card pd-card pd-dyn' },
+    h('div', { class: 'pd-h' }, h('span', null, icon('trend'), 'Satış dinamikası'),
+      h('div', { class: 'pd-seg' }, [7, 30, 90].map((d) => h('button', { class: days === d ? 'active' : '', onclick: () => { S.dynDays = d; render(); } }, d + ' gün')))),
+    h('div', { class: 'small muted pd-dyn-sum' }, `Son ${days} gündə ${money(dyn.total)} · ${dyn.orders} sifariş`),
+    dyn.el);
+
+  // 4) stock warnings
+  const low = stock.filter((p) => ['Bitib', 'Azalır'].includes(stockStatus(p).label)).sort((a, b) => stockOf(a) - stockOf(b) || soldIn(b.id, 30) - soldIn(a.id, 30));
+  const stockCard = h('div', { class: 'card pd-card' },
+    h('div', { class: 'pd-h' }, h('span', null, h('span', { class: 'pd-warn-ic' }, '!'), 'Anbar xəbərdarlığı'), h('button', { class: 'link small', onclick: () => { S.stockTab = 'buy'; go('stock'); } }, 'Hamısı →')),
+    low.length ? h('div', { class: 'pd-rows' }, low.slice(0, 3).map((p) => { const st = Math.max(0, stockOf(p)); return h('button', { class: 'pd-srow', onclick: () => openProductDetail(p) },
+      productAvatar(p), h('div', { class: 'pd-srow-m' }, h('div', { class: 'pd-name' }, p.name), h('span', { class: 'pill ' + (st ? 'warn' : 'bad') }, st ? `Qalıq: ${st} ədəd` : 'Bitib')),
+      h('span', { class: 'pd-tag ' + (st ? 'warn' : 'bad') }, st ? 'Az qalıq' : 'Təcili!')); }),
+      low.length > 3 ? h('div', { class: 'small muted', style: 'margin-top:6px' }, `və daha ${low.length - 3} məhsul`) : null)
+      : h('div', { class: 'empty' }, 'Bitən və ya azalan mal yoxdur 👍'));
+
+  // 5) money still to come from Birmarket
+  const got = cur.payout, all = round2(got + exp.payout);
+  const payCard = h('button', { class: 'card pd-card pd-pay', onclick: () => { S.orderFilter = 'awaiting'; S.orderMonth = 'all'; go('orders'); } },
+    h('div', { class: 'pd-h' }, h('span', null, icon('cash'), 'Gözlənilən köçürmə'), h('span', { class: 'link small' }, 'Hamısı →')),
+    h('div', { class: 'pd-pay-body' },
+      h('div', null, h('b', { class: 'num pd-big' }, money(exp.payout)), h('div', { class: 'small muted' }, exp.count ? `${exp.count} sifariş · qazanc ≈ ${money(exp.profit)}` : 'Açıq sifariş yoxdur')),
+      h('div', { class: 'pd-pay-bar' }, h('div', { class: 'track' }, h('div', { class: 'fill', style: `width:${all ? Math.max(3, got / all * 100) : 0}%` })),
+        h('div', { class: 'small num' }, h('span', null, money(got) + ' köçüb'), h('span', { class: 'muted' }, money(exp.payout) + ' gözlənilir')))));
+
+  // 6) best sellers of the period
+  const best = [...S.sales.filter((s) => inRange(s.date, r) && !VOID.includes(s.status)).reduce((m, s) => {
+    const c = saleCalc(s), o = m.get(s.product_id) || { p: c.product, qty: 0, rev: 0 }; o.qty += s.qty; o.rev = round2(o.rev + c.revenue); return m.set(s.product_id, o);
+  }, new Map()).values()].sort((a, b) => b.rev - a.rev).slice(0, 5);
+  const bmax = best[0]?.rev || 1;
+  const bestCard = h('div', { class: 'card pd-card' },
+    h('div', { class: 'pd-h' }, h('span', null, icon('box'), 'Ən çox satılan məhsullar'), h('button', { class: 'link small', onclick: () => go('products') }, 'Hamısı →')),
+    best.length ? h('div', { class: 'pd-rows' }, best.map((o, i) => h('button', { class: 'pd-brow', onclick: () => o.p.id && openProductDetail(o.p) },
+      h('span', { class: 'pd-rank' }, i + 1), productAvatar(o.p),
+      h('div', { class: 'pd-brow-m' }, h('div', { class: 'pd-name' }, o.p.name || 'məhsul'), h('div', { class: 'track' }, h('div', { class: 'fill', style: `width:${Math.max(4, o.rev / bmax * 100)}%` })), h('span', { class: 'small muted' }, o.qty + ' ədəd')),
+      h('b', { class: 'num' }, money(o.rev))))) : h('div', { class: 'empty' }, 'Bu dövrdə satış yoxdur.'));
+
+  // 7) categories
+  const catCard = h('div', { class: 'card pd-card' }, h('div', { class: 'pd-h' }, h('span', null, icon('vlist'), 'Kateqoriyalar üzrə satış')), categoryBars(r));
+
+  // 8) latest orders
+  const recent = S.sales.slice(0, 6);
+  const recentCard = h('div', { class: 'card pd-card pd-recent' },
+    h('div', { class: 'pd-h' }, h('span', null, icon('orders'), 'Son sifarişlər'), h('button', { class: 'link small', onclick: () => { S.orderFilter = 'all'; go('orders'); } }, 'Hamısı →')),
+    recent.length ? h('div', { class: 'pd-table' },
+      h('div', { class: 'pd-tr pd-th' }, h('span', null, 'Məhsul'), h('span', { class: 'pd-hide-s' }, 'Tarix'), h('span', null, 'Status'), h('span', null, 'Məbləğ')),
+      recent.map((s) => { const c = saleCalc(s); return h('button', { class: 'pd-tr', onclick: () => openSaleDetail(s) },
+        h('span', { class: 'pd-td-p' }, h('b', null, (c.product.name || 'Silinmiş məhsul') + (s.qty > 1 ? ' × ' + s.qty : '')), h('em', { class: 'pd-show-s num' }, fmtDate(s.date))),
+        h('span', { class: 'pd-hide-s num muted' }, fmtDate(s.date)),
+        h('span', null, isDirect(s) && !VOID.includes(s.status) ? h('span', { class: 'pill direct' }, 'Əldən') : statusPill(s.status)),
+        h('b', { class: 'num' }, money(c.revenue))); })) : h('div', { class: 'empty' }, 'Hələ satış yoxdur.'));
+
+  return h('div', { class: 'pd' },
+    head, installCard, kpis,
+    alerts.length ? h('div', { class: 'card alerts pd-alerts' }, alerts) : null,
+    h('div', { class: 'pd-grid' },
+      h('div', { class: 'pd-col' },
+        h('div', { class: 'q1' }, dynCard),
+        h('div', { class: 'pd-pair q5' }, moneySplitCard(cur), cashCard()),
+        h('div', { class: 'q9' }, recentCard)),
+      h('div', { class: 'pd-col' },
+        h('div', { class: 'q3' }, stockCard),
+        h('div', { class: 'q2' }, payCard),
+        h('div', { class: 'q6' }, bestCard),
+        h('div', { class: 'q7' }, catCard))));
 }
 function monthOptions() {
   const set = new Set(S.sales.map((s) => s.date.slice(0, 7)));
@@ -2524,3 +2677,9 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); } });
 }
 boot();
+// charts are drawn to the window width: redraw the panel when the width changes a lot (rotation, desktop resize)
+let lastW = window.innerWidth, rzT;
+window.addEventListener('resize', () => {
+  clearTimeout(rzT);
+  rzT = setTimeout(() => { if (Math.abs(window.innerWidth - lastW) > 80 && S.user && S.view === 'panel' && !document.querySelector('.sheet')) { lastW = window.innerWidth; render(); } }, 250);
+});
