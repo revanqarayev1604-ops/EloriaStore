@@ -2089,20 +2089,25 @@ function membersCard() {
     const list = S.members || [];
     box.replaceChildren(
       list.length ? h('div', { class: 'list', style: 'margin-bottom:12px' }, list.map((m) => h('button', { class: 'item', onclick: () => openMemberSheet(m) },
-        h('div', { class: 'avatar' }, initials(m.email)),
-        h('div', { class: 'item-main' }, h('div', { class: 'item-title' }, m.email), h('div', { class: 'item-sub' }, ROLE_LABEL[m.role])),
+        h('div', { class: 'avatar' }, initials(personName(m.user_id) || m.email)),
+        h('div', { class: 'item-main' }, h('div', { class: 'item-title' }, personName(m.user_id) || m.email), h('div', { class: 'item-sub' }, (personName(m.user_id) ? m.email + ' · ' : '') + ROLE_LABEL[m.role])),
         h('span', { class: 'pill ' + (m.role === 'editor' ? 'ok' : 'info') }, m.role === 'editor' ? 'Redaktə' : 'Baxış'))))
         : h('div', { class: 'small muted', style: 'margin-bottom:12px' }, 'Hələ heç kimə hesab açmamısan.'),
       h('button', { class: 'btn primary block', onclick: () => openMemberSheet() }, icon('plus'), 'Hesab aç'));
   };
+  const myName = h('input', { class: 'input', maxlength: '40', placeholder: 'Məs. Rəvan', value: personName(S.user.id) });
+  const myRow = h('div', { style: 'display:flex;gap:8px;margin-bottom:14px' }, myName,
+    h('button', { class: 'btn', onclick: async (e) => { e.currentTarget.disabled = true; try { await run(() => savePersonName(S.user.id, myName.value), 'Ad yadda saxlandı'); } catch {} e.currentTarget.disabled = false; } }, 'Saxla'));
   (S.members ? Promise.resolve() : loadMembers()).then(draw).catch((e) => box.replaceChildren(h('div', { class: 'note warn' }, errText(e))));
   if (S.members) draw();
   return h('div', { class: 'card section' },
     h('div', { class: 'section-title' }, 'İstifadəçilər'),
     h('div', { class: 'small muted', style: 'margin-bottom:12px' }, 'Hesab açdığın adam sənin mağazanı görür. “Baxış” icazəsində heç nəyi dəyişə bilməz; “Redaktə” versən, satış, məhsul və xərc əlavə edib dəyişə bilər. Ayarlar yalnız sənə görünür. Başqa heç kim özü hesab aça bilməz.'),
+    field('Sənin adın', myRow, 'Dəyişikliklər tarixçəsində bu ad görünür'),
     box);
 }
 function openMemberSheet(m) {
+  const nameIn = h('input', { class: 'input', maxlength: '40', placeholder: 'Məs. Amin', value: m ? personName(m.user_id) : '' });
   const email = h('input', { class: 'input', type: 'email', autocomplete: 'off', placeholder: 'dostun@gmail.com', value: m ? m.email : '' });
   if (m) email.disabled = true;
   const pass = h('input', { class: 'input', type: 'text', autocomplete: 'new-password', placeholder: m ? 'Yeni parol (dəyişmək istəsən)' : 'Ən azı 6 simvol' });
@@ -2114,6 +2119,7 @@ function openMemberSheet(m) {
   let close;
   const busy = async (btn, fn, ok) => { btn.disabled = true; try { await fn(); toast(ok); close(); await loadMembers(); render(); } catch (e) { toast(errText(e)); btn.disabled = false; } };
   close = openSheet(m ? 'Hesab' : 'Hesab aç', h('div', null,
+    field('Ad', nameIn, 'Tarixçədə bu adla görünəcək'),
     field('Email (gmail)', email),
     field(m ? 'Parolu dəyiş' : 'Parol', pass, m ? 'Boş saxlasan parol dəyişmir' : 'Bu parolu dostuna özün de'),
     field('İcazə', roleRow),
@@ -2121,8 +2127,11 @@ function openMemberSheet(m) {
       if (!m) {
         if (!email.value.trim()) throw new Error('Emaili yaz');
         if (pass.value.length < 6) throw new Error('Parol ən azı 6 simvol olmalıdır');
-        await adminCall({ action: 'create', email: email.value.trim(), password: pass.value, role });
+        const res = await adminCall({ action: 'create', email: email.value.trim(), password: pass.value, role });
+        const uid = res?.user_id || res?.user?.id || (await loadMembers()).find((x) => x.email === email.value.trim().toLowerCase())?.user_id;
+        if (uid && nameIn.value.trim()) await savePersonName(uid, nameIn.value);
       } else {
+        if (nameIn.value.trim() !== personName(m.user_id)) await savePersonName(m.user_id, nameIn.value);
         if (role !== m.role) await adminCall({ action: 'role', user_id: m.user_id, role });
         if (pass.value) { if (pass.value.length < 6) throw new Error('Parol ən azı 6 simvol olmalıdır'); await adminCall({ action: 'password', user_id: m.user_id, password: pass.value }); }
       }
@@ -2135,8 +2144,20 @@ function openMemberSheet(m) {
 const fmtDT = (iso) => { const d = new Date(iso), p = (n) => String(n).padStart(2, '0'); return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`; };
 const ACT = { insert: ['Əlavə etdi', 'ok'], update: ['Dəyişdi', 'info'], delete: ['Sildi', 'bad'], restore: ['Bərpa', 'warn'] };
 const TBL = { sales: 'Satış', products: 'Məhsul', expenses: 'Xərc', stock_purchases: 'Stok', cash_moves: 'Kassa', backups: 'Ehtiyat' };
+// names the owner gave to people (settings.people: user id -> name)
+const personName = (id) => (S.settings?.people || {})[id] || '';
+async function savePersonName(id, name) {
+  const people = { ...(S.settings?.people || {}) };
+  name = (name || '').trim().slice(0, 40);
+  if (name) people[id] = name; else delete people[id];
+  const { data, error } = await sb.from('settings').update({ people }).eq('user_id', S.settings.user_id).select().single();
+  if (error) throw error; S.settings = data;
+}
 function actorName(id) {
-  if (!id || id === S.user.id) return 'Sən';
+  if (!id) return 'Sistem';
+  const n = personName(id), me = id === S.user.id;
+  if (n) return me ? n + ' (sən)' : n;
+  if (me) return 'Sən';
   const m = (S.members || []).find((x) => x.user_id === id);
   return m ? m.email : 'Silinmiş hesab';
 }
