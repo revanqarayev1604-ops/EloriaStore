@@ -1605,9 +1605,16 @@ function viewProducts() {
   const catCount = (c) => visible.filter((p) => p.category === c && (q || !isOut(p))).length;
   return h('div', null,
     topbar('Məhsullar', viewToggle('productView')),
-    h('div', { class: 'card prod-mini' },
-      h('div', { class: 'prod-mini-t' }, h('b', { class: 'num' }, intf(active.filter((p) => !isOut(p)).length) + ' məhsul'), h('span', null, `${cats.length} kateqoriya · ${intf(inv.st.units)} əd. anbarda · ${inv.od.n} sifarişlə`)),
-      h('button', { class: 'btn sm', onclick: () => go('stock') }, icon('stock'), 'Anbar')),
+    (() => {
+      const outN = active.filter((p) => !onOrder(p) && stockOf(p) <= 0).length;
+      const cell = (ic, cls, label, value, sub, onclick) => h('button', { class: 'pm-cell', onclick },
+        h('span', { class: 'pd-ic ' + cls }, icon(ic)),
+        h('div', null, h('span', { class: 'pm-l' }, label), h('b', { class: 'num' }, value), h('span', { class: 'pm-s' }, sub)));
+      return h('div', { class: 'card prod-mini2' },
+        cell('box', 'teal', 'Ümumi məhsul', intf(active.length), `${new Set(active.map((p) => p.category)).size} kateqoriya` + (outN ? ` · ${outN} bitib` : ''), () => go('stock')),
+        cell('stock', 'blue', 'Anbarda', intf(inv.st.n), `məhsul · ${intf(inv.st.units)} əd.`, () => { S.stockTab = 'shelf'; go('stock'); }),
+        cell('orders', 'violet', 'Sifarişlə', intf(inv.od.n), 'məhsul · topdandan', () => { S.stockTab = 'order'; go('stock'); }));
+    })(),
     h('div', { class: 'search', style: 'margin-top:12px' }, icon('search'), search),
     h('button', { class: 'btn primary block add-wide', onclick: () => openProductForm() }, icon('plus'), 'Yeni məhsul əlavə et'),
     h('div', { class: 'chips' },
