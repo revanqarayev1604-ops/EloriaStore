@@ -995,15 +995,21 @@ function viewPanel() {
 
   // 6) best sellers of the period
   const best = [...S.sales.filter((s) => inRange(s.date, r) && !VOID.includes(s.status)).reduce((m, s) => {
-    const c = saleCalc(s), o = m.get(s.product_id) || { p: c.product, qty: 0, rev: 0 }; o.qty += s.qty; o.rev = round2(o.rev + c.revenue); return m.set(s.product_id, o);
-  }, new Map()).values()].sort((a, b) => b.rev - a.rev).slice(0, 5);
-  const bmax = best[0]?.rev || 1;
-  const bestCard = h('div', { class: 'card pd-card' },
-    h('div', { class: 'pd-h' }, h('span', null, icon('box'), 'Ən çox satılan məhsullar'), h('button', { class: 'link small', onclick: () => go('products') }, 'Hamısı →')),
-    best.length ? h('div', { class: 'pd-rows' }, best.map((o, i) => h('button', { class: 'pd-brow', onclick: () => o.p.id && openProductDetail(o.p) },
-      h('span', { class: 'pd-rank' }, i + 1), productAvatar(o.p),
-      h('div', { class: 'pd-brow-m' }, h('div', { class: 'pd-name' }, o.p.name || 'məhsul'), h('div', { class: 'track' }, h('div', { class: 'fill', style: `width:${Math.max(4, o.rev / bmax * 100)}%` })), h('span', { class: 'small muted' }, o.qty + ' ədəd')),
-      h('b', { class: 'num' }, money(o.rev))))) : h('div', { class: 'empty' }, 'Bu dövrdə satış yoxdur.'));
+    const c = saleCalc(s), o = m.get(s.product_id) || { p: c.product, qty: 0, rev: 0, profit: 0 }; o.qty += s.qty; o.rev = round2(o.rev + c.revenue); o.profit = round2(o.profit + c.profit); return m.set(s.product_id, o);
+  }, new Map()).values()].sort((a, b) => b.rev - a.rev);
+  const bshow = S.bestAll ? best : best.slice(0, 5), bmax = best[0]?.rev || 1, btot = best.reduce((t, o) => t + o.rev, 0) || 1;
+  const bestCard = h('div', { class: 'card pd-card pd-cats' },
+    h('div', { class: 'pd-h' }, h('span', null, icon('box'), 'Ən çox satılan məhsullar'), h('span', { class: 'small muted', style: 'font-weight:500' }, r.label + ' · ' + best.length + ' məhsul')),
+    best.length ? h('div', null,
+      h('div', { class: 'pd-cat pd-cat-h' }, h('span', null, 'Məhsul'), h('span'), h('span', null, 'Satış'), h('span', { class: 'pd-hide-s' }, 'Qazanc'), h('span', null, 'Pay')),
+      bshow.map((o, i) => h('button', { class: 'pd-cat pd-best', onclick: () => o.p.id && openProductDetail(o.p) },
+        h('div', { class: 'pd-cat-n' }, h('span', { class: 'pd-rank' }, i + 1), productAvatar(o.p), h('div', null, h('b', null, o.p.name || 'məhsul'), h('em', null, `${o.p.category || ''} · ${o.qty} əd.`))),
+        h('div', { class: 'track' }, h('div', { class: 'fill', style: `width:${Math.max(2, o.rev / bmax * 100)}%` })),
+        h('b', { class: 'num' }, money(o.rev)),
+        h('span', { class: 'num pd-hide-s', style: 'color:' + (o.profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, (o.profit >= 0 ? '+' : '') + money(o.profit)),
+        h('span', { class: 'num muted' }, Math.round(o.rev / btot * 100) + '%'))),
+      best.length > 5 ? h('button', { class: 'btn block sm', style: 'margin-top:10px', onclick: () => { S.bestAll = !S.bestAll; render(); } }, S.bestAll ? 'Daha az göstər' : `Hamısını göstər (${best.length})`) : null)
+      : h('div', { class: 'empty' }, 'Bu dövrdə satış yoxdur.'));
 
   // 7) categories
   const cm = new Map();
@@ -1047,8 +1053,8 @@ function viewPanel() {
         h('div', { class: 'q9' }, recentCard)),
       h('div', { class: 'pd-col' },
         h('div', { class: 'q3' }, stockCard),
-        h('div', { class: 'q2' }, payCard),
-        h('div', { class: 'q6' }, bestCard))),
+        h('div', { class: 'q2' }, payCard))),
+    h('div', { class: 'pd-bottom' }, bestCard),
     h('div', { class: 'pd-bottom' }, catCard));
 }
 function monthOptions() {
