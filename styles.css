@@ -867,3 +867,26 @@ button.stk-stat { cursor: pointer; }
   .ns-cell b { font-size: 18px; order: 2; } .ns-cell .ns-l { order: 1; } .ns-cell .ns-s { order: 3; width: 100%; }
   .ns-part b { font-size: 14px; } .ns-part .ns-s { white-space: normal; font-size: 11px; } .ns-pl { font-size: 12px; }
 }
+
+/* Hesabat */
+.rp-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 14px; }
+@media (min-width: 900px) { .rp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; } }
+.rp-card { display: flex; flex-direction: column; }
+.rp-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 11px 0; border-top: 1px solid var(--line); }
+.rp-line b { font-size: 15px; text-align: right; }
+.rp-line.neg > b { color: var(--bad); }
+.rp-ln { display: flex; flex-direction: column; min-width: 0; }
+.rp-ln span { font-weight: 600; font-size: 14px; display: flex; align-items: center; gap: 8px; }
+.rp-ln em { font-style: normal; font-size: 12px; color: var(--muted); }
+.rp-sub { grid-template-columns: minmax(0, 1fr) 52px 100px; border-top: 0; padding: 5px 0 5px 16px; }
+.rp-sub .rp-ln span { font-weight: 500; color: var(--muted); font-size: 13px; }
+.rp-sub b { font-size: 13.5px; font-weight: 600; } .rp-sub > span { text-align: right; font-size: 12.5px; }
+.rp-dot { width: 8px; height: 8px; border-radius: 3px; flex: none; }
+.rp-fill { flex: 1; }
+.rp-total { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; padding: 14px 16px; border-radius: 14px; background: var(--primary-soft); font-weight: 700; }
+.rp-total b { font-size: 20px; color: var(--primary); }
+.rp-total.out { background: var(--bad-soft); } .rp-total.out b { color: var(--bad); }
+.rp-badge { width: 26px; height: 26px; border-radius: 8px; display: inline-grid; place-items: center; font-weight: 800; color: #fff; font-size: 14px; }
+.rp-badge.in { background: var(--primary); } .rp-badge.out { background: var(--bad); }
+.ns-cell.bad.neg b { color: var(--bad); }
+.rp-note { margin-top: 14px; padding: 12px 16px; text-align: center; }

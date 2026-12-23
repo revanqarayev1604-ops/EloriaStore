@@ -468,13 +468,14 @@ const NAV = [
   { id: 'cash', label: 'Kassa', icon: 'cash' },
   { id: 'stock', label: 'Anbar', icon: 'stock' },
   { id: 'expenses', label: 'Xərclər', icon: 'wallet' },
+  { id: 'report', label: 'Hesabat', icon: 'doc' },
   { id: 'calc', label: 'Kalkulyator', icon: 'calc' },
   { id: 'settings', label: 'Ayarlar', icon: 'gear' }
 ];
 function go(view) { S.view = view; location.hash = view; render(); window.scrollTo(0, 0); }
 function render() {
   if (!S.user) return;
-  const views = { panel: viewPanel, orders: viewOrders, products: viewProducts, expenses: viewExpenses, cash: viewCash, stock: viewStock, calc: viewCalc, settings: viewSettings, more: viewMore };
+  const views = { panel: viewPanel, orders: viewOrders, products: viewProducts, expenses: viewExpenses, cash: viewCash, stock: viewStock, report: viewReport, calc: viewCalc, settings: viewSettings, more: viewMore };
   if (S.view === 'settings' && !isOwner()) S.view = 'more';
   const content = (views[S.view] || viewPanel)();
   const roleBadge = isOwner() ? null : h('div', { class: 'role-badge' }, icon('eye'), ROLE_LABEL[S.role]);
@@ -487,7 +488,7 @@ function render() {
         'Görünüş: ' + Object.fromEntries(THEMES)[localStorage.getItem('theme') || 'auto']),
       personName(S.user.id) || S.user.email)
   );
-  const moreActive = ['expenses', 'cash', 'stock', 'calc', 'settings', 'more'].includes(S.view);
+  const moreActive = ['expenses', 'cash', 'stock', 'report', 'calc', 'settings', 'more'].includes(S.view);
   const bottom = h('nav', { class: 'bottom-nav', 'aria-label': 'Əsas menyu' },
     h('button', { class: 'nav-btn' + (S.view === 'panel' ? ' active' : ''), onclick: () => go('panel') }, icon('home'), 'Panel'),
     h('button', { class: 'nav-btn' + (S.view === 'orders' ? ' active' : ''), onclick: () => go('orders') }, icon('orders'), 'Sifarişlər'),
@@ -935,9 +936,7 @@ function viewPanel() {
       'aria-label': 'Dövr', onchange: (e) => { const v = e.target.value; if (v.startsWith('m:')) { S.period = 'custom'; S.customMonth = v.slice(2); } else S.period = v; render(); } }));
   const head = h('div', { class: 'pd-top' },
     h('div', { class: 'pd-title' }, h('h1', null, 'Panel'), h('div', { class: 'small muted' }, 'Mağazanın ümumi göstəriciləri · ' + r.label)),
-    h('div', { class: 'pd-tools' }, periodSel,
-      h('button', { class: 'btn sm', onclick: openReportSheet, title: 'Hesabat yüklə (PDF / Excel)' }, icon('doc'), h('span', { class: 'pd-hide-s' }, 'Hesabat'))
-    ));
+    h('div', { class: 'pd-tools' }, periodSel));
 
   const installCard = S.installPrompt ? h('div', { class: 'card install-card', style: 'margin-bottom:16px' },
     logoMark('width:40px;height:40px;border-radius:12px'),
@@ -954,7 +953,7 @@ function viewPanel() {
     line ? sparkline(line, color) : null);
   const ns = netSales(r);
   const kpis = h('div', { class: 'pd-kpis' },
-    stat('trend', 'teal', 'Xalis satış', money(ns.net), prev ? delta(ns.net, netSales(r.prev).net) : null, ns.pendN ? `+${ns.pendN} sifariş gözləyir` : 'köçmüş pul', sp.rev, '#14b8a6', () => { S.orderFilter = 'all'; go('orders'); }),
+    stat('trend', 'teal', 'Xalis satış', money(ns.net), prev ? delta(ns.net, netSales(r.prev).net) : null, 'ümumi ' + money(cur.revenue), sp.rev, '#14b8a6', () => { S.orderFilter = 'all'; go('orders'); }),
     stat('wallet', 'teal', 'Xalis mənfəət', money(cur.net), prev ? delta(cur.net, prev.net) : null, 'marja ' + pct(cur.margin), sp.net, '#14b8a6', openReportSheet),
     stat('orders', 'blue', 'Sifariş sayı', intf(cur.orders), prev ? delta(cur.orders, prev.orders) : null, cur.pendingCount ? cur.pendingCount + ' yolda' : null, sp.ord, '#3b82f6', () => { S.orderFilter = 'all'; go('orders'); }),
     stat('box', 'violet', 'Anbar dəyəri', money(inv.st.cost), null, intf(inv.st.units) + ' əd. · +' + inv.od.n + ' sifarişlə', null, null, () => go('stock')));
@@ -1051,7 +1050,6 @@ function viewPanel() {
         h('div', { class: 'q3' }, stockCard),
         h('div', { class: 'q2' }, payCard),
         h('div', { class: 'q6' }, bestCard))),
-    h('div', { class: 'pd-bottom' }, netSalesCard(r)),
     h('div', { class: 'pd-bottom' }, catCard));
 }
 function monthOptions() {
@@ -1118,46 +1116,77 @@ function salesChart(r) {
   wrap.append(svg, tip);
   return wrap;
 }
-// what the customers paid, what Birmarket kept and what is left for the store, for one period
+// money that actually came in during a period (payouts recorded + hand sales) and how Birmarket's cut splits
 function netSales(r) {
-  // only finished money: hand sales and Birmarket orders whose payout was recorded; open orders wait, nothing is estimated
-  const o = { gross: 0, bm: 0, direct: 0, ded: 0, comm: 0, pay: 0, del: 0, over: 0, pend: 0, pendN: 0, all: 0, n: 0 };
+  const o = { gross: 0, bm: 0, direct: 0, ded: 0, comm: 0, pay: 0, over: 0, n: 0, bmN: 0, dN: 0 };
   for (const s of S.sales) {
-    if (!inRange(s.date, r) || VOID.includes(s.status)) continue;
+    if (!isPaid(s) || !inRange(s.payout_date, r)) continue;
     const c = saleCalc(s);
-    o.all += c.revenue;
-    if (!isDirect(s) && s.actual_deduction == null) { o.pend += c.revenue; o.pendN++; continue; }
     o.gross += c.revenue; o.n++;
-    if (isDirect(s)) { o.direct += c.revenue; continue; }
-    const comm = round2(c.revenue * (Number(c.product.commission_pct) || 0) / 100), pay = round2(c.revenue * (fees()[s.payment_method] ?? 1.5) / 100);
-    o.bm += c.revenue; o.ded += c.ded; o.comm += comm; o.pay += pay; o.over += c.over;
+    if (isDirect(s)) { o.direct += c.revenue; o.dN++; continue; }
+    o.bm += c.revenue; o.bmN++; o.ded += c.ded; o.over += c.over;
+    o.comm += c.revenue * (Number(c.product.commission_pct) || 0) / 100; o.pay += c.revenue * (fees()[s.payment_method] ?? 1.5) / 100;
   }
-  for (const k of Object.keys(o)) if (k !== 'n' && k !== 'pendN') o[k] = round2(o[k]);
+  for (const k of ['gross', 'bm', 'direct', 'ded', 'comm', 'pay', 'over']) o[k] = round2(o[k]);
+  o.del = round2(o.ded - o.comm - o.pay);
   o.net = round2(o.gross - o.ded);
+  const open = S.sales.filter((s) => !VOID.includes(s.status) && !isPaid(s) && s.date <= r.to);
+  o.pendN = open.length; o.pend = round2(open.reduce((t, s) => t + saleCalc(s).revenue, 0));
   return o;
 }
-function netSalesCard(r) {
-  const o = netSales(r);
+function periodPicker() {
+  const months = monthOptions();
+  const pval = S.period === 'custom' ? 'm:' + S.customMonth : S.period;
+  return h('label', { class: 'pd-period' }, icon('calendar'),
+    select([['today', 'Bu gün'], ['week', 'Bu həftə'], ['month', 'Bu ay'], ['all', 'Bütün dövr'], ...months.map(([v, l]) => ['m:' + v, l])], pval, {
+      'aria-label': 'Dövr', onchange: (e) => { const v = e.target.value; if (v.startsWith('m:')) { S.period = 'custom'; S.customMonth = v.slice(2); } else S.period = v; render(); } }));
+}
+/* ---------- Report (Hesabat): money in, money out ---------- */
+function viewReport() {
+  const r = periodRange(), cur = summarize(r), o = netSales(r);
   const pc = (v, base) => base ? (Math.round(v / base * 1000) / 10).toString().replace('.', ',') + '%' : '0%';
+  const outTot = round2(cur.cost + cur.expenses), res = round2(o.net - outTot);
   const cell = (cls, label, value, sub) => h('div', { class: 'ns-cell ' + cls }, h('span', { class: 'ns-l' }, label), h('b', { class: 'num' }, value), h('span', { class: 'ns-s' }, sub));
   const op = (t) => h('span', { class: 'ns-op', 'aria-hidden': 'true' }, t);
-  const part = (color, label, v) => h('div', { class: 'ns-part' }, h('span', { class: 'ns-pl' }, h('i', { style: 'background:' + color }), label), h('b', { class: 'num' }, money(v)), h('span', { class: 'ns-s' }, pc(v, o.bm)));
-  const W = o.ded || 1;
-  return h('div', { class: 'card pd-card pd-ns pd-cats' },
-    h('div', { class: 'pd-h' }, h('span', null, icon('wallet'), 'Satış və Birmarket tutulması'), h('span', { class: 'small muted', style: 'font-weight:500' }, r.label + ' · ' + o.n + ' köçmüş satış')),
+  const top = h('div', { class: 'card pd-card' },
     h('div', { class: 'ns-eq' },
-      cell('', 'Ümumi satış', money(o.gross), o.direct ? `Birmarket ${money(o.bm)} · əldən ${money(o.direct)}` : 'pulu köçmüş satışlar'),
+      cell('', 'Xalis gəliş', money(o.net), 'hesaba və kassaya gələn'),
       op('−'),
-      cell('bad', 'Birmarket tutulması', money(o.ded), pc(o.ded, o.bm) + ' Birmarket satışının'),
+      cell('bad', 'Çıxış', money(outTot), 'mal alışı və xərclər'),
       op('='),
-      cell('ok', 'Xalis satış', money(o.net), 'sənə qalan pul')),
-    o.ded ? h('div', { class: 'ns-bar' },
-      h('i', { style: `width:${o.comm / W * 100}%;background:#8b5cf6` }), h('i', { style: `width:${o.pay / W * 100}%;background:#3b82f6` }), h('i', { style: `width:${Math.max(0, o.ded - o.comm - o.pay) / W * 100}%;background:#f59e0b` })) : null,
-    h('div', { class: 'ns-parts' },
-      part('#8b5cf6', 'Komissiya', o.comm), part('#3b82f6', 'Ödəniş haqqı', o.pay), part('#f59e0b', 'Çatdırılma', round2(o.ded - o.comm - o.pay))),
-    !o.n ? h('div', { class: 'small muted ns-note' }, 'Bu dövrdə pulu köçmüş satış yoxdur.') : null,
-    o.pendN || o.over > 0 ? h('div', { class: 'small muted ns-note' }, [o.pendN ? `${o.pendN} sifarişin pulu hələ köçməyib (${money(o.pend)} satış): "Pul köçdü" qeyd edəndə bura əlavə olunacaq.` : null,
-      o.over > 0 ? `Birmarket tarifdən ${money(o.over)} artıq tutub (çatdırılmaya daxildir).` : null].filter(Boolean).join(' ')) : null);
+      cell(res >= 0 ? 'ok' : 'bad neg', 'Xalis mənfəət', money(res), o.net ? 'marja ' + pc(res, o.net) : 'gəliş yoxdur')));
+  // rows: label, sub, amount
+  const line = (label, sub, v, cls) => h('div', { class: 'rp-line' + (cls ? ' ' + cls : '') },
+    h('div', { class: 'rp-ln' }, h('span', null, label), sub ? h('em', null, sub) : null), h('b', { class: 'num' }, money(v)));
+  const dot = (c) => h('i', { class: 'rp-dot', style: 'background:' + c });
+  const sub = (color, label, v, base) => h('div', { class: 'rp-line rp-sub' },
+    h('div', { class: 'rp-ln' }, h('span', null, dot(color), label)), h('span', { class: 'num muted' }, pc(v, base)), h('b', { class: 'num' }, money(-v)));
+  const inCard = h('div', { class: 'card pd-card rp-card' },
+    h('div', { class: 'pd-h' }, h('span', null, h('span', { class: 'rp-badge in' }, '↓'), 'Gəliş'), h('span', { class: 'small muted', style: 'font-weight:500' }, o.n + ' satış')),
+    line('Ümumi satış', 'müştərilərin ödədiyi', o.gross),
+    h('div', { class: 'rp-line rp-sub' }, h('div', { class: 'rp-ln' }, h('span', null, dot('var(--primary)'), `Birmarket · ${o.bmN}`)), h('span', { class: 'num muted' }, pc(o.bm, o.gross)), h('b', { class: 'num' }, money(o.bm))),
+    h('div', { class: 'rp-line rp-sub' }, h('div', { class: 'rp-ln' }, h('span', null, dot('#10b981'), `Əldən · ${o.dN}`)), h('span', { class: 'num muted' }, pc(o.direct, o.gross)), h('b', { class: 'num' }, money(o.direct))),
+    line('Birmarket tutulması', o.bm ? pc(o.ded, o.bm) + ' Birmarket satışının' : 'tutulma yoxdur', -o.ded, 'neg'),
+    sub('#8b5cf6', 'Komissiya', o.comm, o.bm), sub('#3b82f6', 'Ödəniş haqqı', o.pay, o.bm), sub('#f59e0b', 'Çatdırılma', o.del, o.bm),
+    h('div', { class: 'rp-total' }, h('span', null, 'Xalis gəliş'), h('b', { class: 'num' }, money(o.net))));
+  const exps = cur.expByType;
+  const outCard = h('div', { class: 'card pd-card rp-card' },
+    h('div', { class: 'pd-h' }, h('span', null, h('span', { class: 'rp-badge out' }, '↑'), 'Çıxış'), h('span', { class: 'small muted', style: 'font-weight:500' }, (exps.length ? exps.reduce((t, [, v]) => t, 0) : '') + '')),
+    line('Satılan malın alış dəyəri', `${cur.paidCount} satışın malı`, -cur.cost, 'neg'),
+    line('Xərclər', exps.length ? exps.length + ' növ' : 'bu dövrdə xərc yoxdur', -cur.expenses, 'neg'),
+    exps.map(([k, v]) => sub('#64748b', k, v, cur.expenses)),
+    h('div', { class: 'rp-fill' }),
+    h('div', { class: 'rp-total out' }, h('span', null, 'Cəmi çıxış'), h('b', { class: 'num' }, money(-outTot))));
+  outCard.querySelector('.pd-h > span:last-child').textContent = pc(outTot, o.net) + ' gəlişin';
+  const notes = [o.pendN ? `${o.pendN} sifarişin pulu hələ köçməyib (${money(o.pend)} satış): "Pul köçdü" qeyd edəndə hesabata düşəcək.` : null,
+    o.over > 0 ? `Birmarket tarifdən ${money(o.over)} artıq tutub — çatdırılmaya daxildir.` : null].filter(Boolean);
+  return h('div', { class: 'pd' },
+    h('div', { class: 'pd-top' },
+      h('div', { class: 'pd-title' }, h('h1', null, 'Hesabat'), h('div', { class: 'small muted' }, 'Gəliş və çıxış · ' + r.label)),
+      h('div', { class: 'pd-tools' }, periodPicker(), h('button', { class: 'btn sm', onclick: openReportSheet, title: 'PDF / Excel yüklə' }, icon('doc'), 'Yüklə'))),
+    top,
+    h('div', { class: 'rp-grid' }, inCard, outCard),
+    notes.length ? h('div', { class: 'card rp-note small muted' }, notes.join(' ')) : null);
 }
 function categoryBars(r) {
   const m = new Map();
@@ -2617,7 +2646,7 @@ function viewMore() {
       row('cash', 'Kassa', 'cash', 'Bank hesabı və nağd pul', null, h('b', { class: 'num more-val' }, money(balances().total))),
       row('stock', 'Anbar', 'stock', (() => { const n = (S.shop || []).filter((x) => !x.done).length; return n ? `Alış siyahısında ${n} mal` : 'Mal dəyəri, alış siyahısı, sayım'; })(), null, h('b', { class: 'num more-val' }, money(invTotals().st.cost))),
       row('expenses', 'Xərclər', 'wallet', expMonth.length ? `Bu ay ${expMonth.length} xərc` : 'Bu ay xərc yoxdur', null, h('b', { class: 'num more-val' }, money(expSum))),
-      row('report', 'Hesabat', 'doc', 'Bu ay · PDF və Excel', () => openReportSheet(), h('b', { class: 'num more-val', style: 'color:' + (mc.net >= 0 ? 'var(--ok)' : 'var(--bad)') }, money(mc.net))),
+      row('report', 'Hesabat', 'doc', 'Gəliş, çıxış, mənfəət', null, h('b', { class: 'num more-val', style: 'color:' + (mc.net >= 0 ? 'var(--ok)' : 'var(--bad)') }, money(mc.net))),
       row('calc', 'Qiymət kalkulyatoru', 'calc', 'Hansı qiymətə satım? Nə qazanaram?')]),
     isOwner() ? group('İdarəetmə', [row('settings', 'Ayarlar', 'gear', 'İstifadəçilər, tariflər, nüsxələr')]) : null,
     h('div', { class: 'more-group section' }, h('div', { class: 'more-group-h' }, 'Görünüş'), themeCard(true)),
@@ -2890,7 +2919,7 @@ async function bootInner() {
     return;
   }
   const hv = location.hash.slice(1);
-  if (['panel', 'orders', 'products', 'expenses', 'cash', 'stock', 'calc', 'settings', 'more'].includes(hv)) S.view = hv;
+  if (['panel', 'orders', 'products', 'expenses', 'cash', 'stock', 'report', 'calc', 'settings', 'more'].includes(hv)) S.view = hv;
   render();
   setTimeout(backfillThumbs, 1500);
 }
