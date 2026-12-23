@@ -933,12 +933,11 @@ function viewPanel() {
   const periodSel = h('label', { class: 'pd-period' }, icon('calendar'),
     select([['today', 'Bu gün'], ['week', 'Bu həftə'], ['month', 'Bu ay'], ['all', 'Bütün dövr'], ...months.map(([v, l]) => ['m:' + v, l])], pval, {
       'aria-label': 'Dövr', onchange: (e) => { const v = e.target.value; if (v.startsWith('m:')) { S.period = 'custom'; S.customMonth = v.slice(2); } else S.period = v; render(); } }));
-  const me = personName(S.user.id) || S.user.email;
   const head = h('div', { class: 'pd-top' },
     h('div', { class: 'pd-title' }, h('h1', null, 'Panel'), h('div', { class: 'small muted' }, 'Mağazanın ümumi göstəriciləri · ' + r.label)),
     h('div', { class: 'pd-tools' }, periodSel,
-      h('button', { class: 'btn sm', onclick: openReportSheet, title: 'Hesabat yüklə (PDF / Excel)' }, icon('doc'), h('span', { class: 'pd-hide-s' }, 'Hesabat')),
-      h('button', { class: 'pd-avatar', title: me, onclick: () => go('more') }, initials(me))));
+      h('button', { class: 'btn sm', onclick: openReportSheet, title: 'Hesabat yüklə (PDF / Excel)' }, icon('doc'), h('span', { class: 'pd-hide-s' }, 'Hesabat'))
+    ));
 
   const installCard = S.installPrompt ? h('div', { class: 'card install-card', style: 'margin-bottom:16px' },
     logoMark('width:40px;height:40px;border-radius:12px'),
