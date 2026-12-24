@@ -483,10 +483,15 @@ function render() {
     h('div', { class: 'brand' }, logoMark(), 'EloriaStore'),
     h('button', { class: 'side-btn side-sell', onclick: () => openSaleSheet() }, icon('plus'), 'Satış et'),
     NAV.filter((n) => n.id !== 'settings' || isOwner()).map((n) => h('button', { class: 'side-btn' + (S.view === n.id ? ' active' : ''), onclick: () => go(n.id) }, icon(n.icon), n.label)),
-    h('div', { class: 'side-foot' },
-      h('button', { class: 'link small', style: 'display:block;margin-bottom:6px', onclick: () => { const order = THEMES.map((t) => t[0]); const cur = localStorage.getItem('theme') || 'auto'; const nx = order[(order.indexOf(cur) + 1) % order.length]; localStorage.setItem('theme', nx); applyTheme(nx); render(); } },
-        'Görünüş: ' + Object.fromEntries(THEMES)[localStorage.getItem('theme') || 'auto']),
-      personName(S.user.id) || S.user.email)
+    (() => {
+      const cur = localStorage.getItem('theme') || 'auto', nm = personName(S.user.id) || S.user.email;
+      const cycle = () => { const order = THEMES.map((t) => t[0]); const nx = order[(order.indexOf(cur) + 1) % order.length]; localStorage.setItem('theme', nx); applyTheme(nx); render(); };
+      return h('div', { class: 'side-foot' },
+        h('div', { class: 'side-user' },
+          h('span', { class: 'side-av' }, initials(nm)),
+          h('div', { class: 'side-un' }, h('b', null, nm), h('span', null, isOwner() ? 'Sahib' : ROLE_LABEL[S.role] || '')),
+          h('button', { class: 'side-theme', onclick: cycle, title: 'Görünüş: ' + Object.fromEntries(THEMES)[cur], 'aria-label': 'Görünüşü dəyiş' }, h('span', { class: 'ico', html: cur === 'dark' ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>' : cur === 'light' ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>' : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg>' }))));
+    })()
   );
   const moreActive = ['expenses', 'cash', 'stock', 'report', 'calc', 'settings', 'more'].includes(S.view);
   const bottom = h('nav', { class: 'bottom-nav', 'aria-label': 'Əsas menyu' },
