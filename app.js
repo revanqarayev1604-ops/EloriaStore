@@ -958,7 +958,7 @@ function viewPanel() {
     line ? sparkline(line, color) : null);
   const ns = netSales(r);
   const kpis = h('div', { class: 'pd-kpis' },
-    stat('trend', 'teal', 'Xalis satış', money(ns.net), prev ? delta(ns.net, netSales(r.prev).net) : null, 'ümumi ' + money(cur.revenue), sp.rev, '#14b8a6', () => { S.orderFilter = 'all'; go('orders'); }),
+    stat('trend', 'teal', 'Xalis satış', money(ns.net), prev ? delta(ns.net, netSales(r.prev).net) : null, 'ümumi ' + money(ns.gross) + (ns.pendN ? ` · ${ns.pendN} gözləyir` : ''), sp.rev, '#14b8a6', () => { S.orderFilter = 'all'; go('orders'); }),
     stat('wallet', 'teal', 'Xalis mənfəət', money(cur.net), prev ? delta(cur.net, prev.net) : null, 'marja ' + pct(cur.margin), sp.net, '#14b8a6', openReportSheet),
     stat('orders', 'blue', 'Sifariş sayı', intf(cur.orders), prev ? delta(cur.orders, prev.orders) : null, cur.pendingCount ? cur.pendingCount + ' yolda' : null, sp.ord, '#3b82f6', () => { S.orderFilter = 'all'; go('orders'); }),
     stat('box', 'violet', 'Anbar dəyəri', money(inv.st.cost), null, intf(inv.st.units) + ' əd. · +' + inv.od.n + ' sifarişlə', null, null, () => go('stock')));
