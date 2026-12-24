@@ -165,7 +165,7 @@ function dedLines(revenue, commissionPct, method, pkg, deliv) {
     deliv ? ['Logistika (sifarişdəki payı, ' + deliv.pkg + ')', deliv.fee] : ['Logistika (' + pkg + ')', deliveryFee(revenue, pkg)],
   ].map(([l, v]) => h('div', { class: 'line sub' }, h('span', null, '· ' + l), h('span', null, '−' + money(v))));
 }
-const logoMark = (style) => h('img', { class: 'logo-mark', src: 'icons/icon.svg?v=3', alt: 'EloriaStore', style: style || '' });
+const logoMark = (style) => h('img', { class: 'logo-mark', src: 'icons/icon.svg?v=4', alt: 'EloriaStore', style: style || '' });
 const productById = (id) => S.products.find((p) => p.id === id);
 // Several products in one Birmarket order share one delivery fee: it is worked out on the order
 // total with the biggest package, then split over the lines by their share of the revenue.
