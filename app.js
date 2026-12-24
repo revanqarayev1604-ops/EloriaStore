@@ -25,7 +25,7 @@ function pkgField(pkg) {
   pkg.addEventListener('change', set); set();
   return h('div', { class: 'field' }, h('label', null, 'Bağlama tipi'), pkg, hint);
 }
-const EXPENSE_TYPES = ['Reklam', 'Qablaşdırma', 'Çatdırılma', 'Nəqliyyat', 'İcarə və kommunal', 'Vergi', 'Digər'];
+const EXPENSE_TYPES = ['Reklam', 'Qablaşdırma', 'Çatdırılma', 'Nəqliyyat', 'İcarə və kommunal', 'Bank komissiyası', 'Vergi', 'Digər'];
 const MONTHS = ['Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'İyun', 'İyul', 'Avqust', 'Sentyabr', 'Oktyabr', 'Noyabr', 'Dekabr'];
 const DEFAULT_FEES = { 'Bank kartı': 1.5, 'Kredit': 1.5, 'Taksit 3 ay': 1.5, 'Taksit 6 ay': 4.0, 'Taksit 12 ay': 6.0, 'Taksit 18 ay': 8.2, 'Taksit 24 ay': 10.2 };
 const DEFAULT_TIERS = [
@@ -2167,7 +2167,11 @@ function setupForm(b) {
       } catch { ev.target.disabled = false; }
     } }, 'Yadda saxla'));
 }
+// taking cash out with the business card at a Birbank ATM: 0.5% (at least 1 AZN) + 1% tax on the amount
+const cashOutFee = (a) => a > 0 ? round2(Math.max(1, a * 0.005) + a * 0.01) : 0;
 function openMoveForm(kind, m) {
+  const feeRow = m ? S.expenses.find((x) => x.move_id === m.id) : null;
+  let feeTouched = !!m;
   const titles = { deposit: 'Pul qoy', withdraw: 'Pul götür', transfer: 'Bank ↔ Nağd', adjust: 'Balans düzəlişi' };
   const amount = h('input', { class: 'input', inputmode: 'decimal', placeholder: '0,00', value: m ? String(Math.abs(m.amount)).replace('.', ',') : '' });
   const date = h('input', { class: 'input', type: 'date', value: m?.date || localISO() });
@@ -2177,9 +2181,31 @@ function openMoveForm(kind, m) {
   const dl = h('datalist', { id: 'cash-people' }, names.map((n) => h('option', { value: n })));
   const person = h('input', { class: 'input', list: 'cash-people', value: (!m?.person || m.person === 'Mən') ? myName() : m.person, maxlength: '40' });
   const note = h('input', { class: 'input', value: m?.note || '', placeholder: kind === 'deposit' ? 'Məs. mal almaq üçün' : kind === 'withdraw' ? 'Məs. şəxsi ehtiyac' : 'Qeyd', maxlength: '120' });
+  const fee = h('input', { class: 'input', inputmode: 'decimal', placeholder: '0,00', value: feeRow ? String(feeRow.amount).replace('.', ',') : '' });
+  const feeInfo = h('div', { class: 'small muted', style: 'margin:-4px 0 12px' });
+  const feeBox = h('div', null, field('Bank komissiyası (AZN)', fee, 'Özü hesablanır: 0,5% (ən azı 1 ₼) + 1% vergi. Bank başqa məbləğ tutubsa, düzəlt.'), feeInfo);
+  const feeUpd = () => {
+    const out = kind === 'transfer' && dir.value === 'bank', a = num(amount.value) || 0;
+    feeBox.style.display = out ? '' : 'none';
+    if (!feeTouched) fee.value = a > 0 ? cashOutFee(a).toFixed(2).replace('.', ',') : '';
+    feeInfo.textContent = a > 0 ? `Bankdan cəmi çıxır: ${money(round2(a + (num(fee.value) || 0)))} · Nağda gəlir: ${money(a)}` : '';
+  };
+  fee.addEventListener('input', () => { feeTouched = true; feeUpd(); });
+  amount.addEventListener('input', feeUpd); dir.addEventListener('change', feeUpd); feeUpd();
+  // keep the fee expense in step with its transfer
+  const syncFee = async (mv) => {
+    const v = mv.kind === 'transfer' && mv.wallet === 'bank' ? round2(num(fee.value) || 0) : 0;
+    if (v > 0) {
+      const er = { type: 'Bank komissiyası', amount: v, date: mv.date, wallet: 'bank', description: 'Nağdlaşdırma · ' + money(Number(mv.amount)), move_id: mv.id };
+      if (feeRow) { const { error } = await sb.from('expenses').update(er).eq('id', feeRow.id); if (error) throw error; Object.assign(feeRow, er); }
+      else { const { data, error } = await sb.from('expenses').insert(er).select().single(); if (error) throw error; S.expenses.unshift({ ...data, amount: Number(data.amount) }); }
+      S.expenses.sort((x, y) => y.date.localeCompare(x.date));
+    } else if (feeRow) { const { error } = await sb.from('expenses').delete().eq('id', feeRow.id); if (error) throw error; S.expenses = S.expenses.filter((x) => x.id !== feeRow.id); }
+  };
   let close;
   const save = async (ev) => {
     let a = num(amount.value);
+    if (kind === 'transfer' && dir.value === 'bank' && (num(fee.value) || 0) < 0) return toast('Komissiya mənfi ola bilməz');
     if (kind === 'adjust' ? !a : !(a > 0)) return toast('Məbləği yaz');
     const row = { kind, amount: round2(a), date: date.value || localISO(), note: note.value.trim() || null, person: null, wallet: wallet.value, to_wallet: null };
     if (kind === 'transfer') { row.wallet = dir.value; row.to_wallet = dir.value === 'bank' ? 'cash' : 'bank'; }
@@ -2187,8 +2213,13 @@ function openMoveForm(kind, m) {
     ev.target.disabled = true;
     try {
       await run(async () => {
-        if (m) { const { error } = await sb.from('cash_moves').update(row).eq('id', m.id); if (error) throw error; Object.assign(m, row); }
-        else { const { data, error } = await sb.from('cash_moves').insert(row).select().single(); if (error) throw error; S.cashMoves.unshift({ ...data, amount: Number(data.amount) }); }
+        if (m) { const { error } = await sb.from('cash_moves').update(row).eq('id', m.id); if (error) throw error; Object.assign(m, row); await syncFee(m); }
+        else {
+          const { data, error } = await sb.from('cash_moves').insert(row).select().single(); if (error) throw error;
+          // no half-saved withdrawal: without its fee the bank balance would be wrong
+          try { await syncFee(data); } catch (err) { await sb.from('cash_moves').delete().eq('id', data.id); throw err; }
+          S.cashMoves.unshift({ ...data, amount: Number(data.amount) });
+        }
       }, 'Yadda saxlandı');
       close(); render();
     } catch { ev.target.disabled = false; }
@@ -2197,10 +2228,11 @@ function openMoveForm(kind, m) {
     kind === 'transfer' ? field('İstiqamət', dir) : null,
     h('div', { class: 'row2' }, field(kind === 'adjust' ? 'Fərq (AZN, ± ilə)' : 'Məbləğ (AZN)', amount), kind === 'transfer' ? field('Tarix', date) : field(kind === 'deposit' ? 'Hara' : 'Haradan', wallet)),
     kind === 'deposit' || kind === 'withdraw' ? h('div', { class: 'row2' }, field(kind === 'deposit' ? 'Kim qoydu' : 'Kim götürdü', h('div', null, person, dl)), field('Tarix', date)) : kind === 'adjust' ? field('Tarix', date) : null,
+    kind === 'transfer' ? feeBox : null,
     field('Qeyd', note),
     h('button', { class: 'btn primary block', style: 'margin-bottom:10px', onclick: save }, 'Yadda saxla'),
-    m ? h('button', { class: 'btn danger block', onclick: () => { close(); confirmSheet('Silinsin?', 'Bu kassa hərəkəti silinəcək.', 'Sil', async () => {
-      await run(async () => { const { error } = await sb.from('cash_moves').delete().eq('id', m.id); if (error) throw error; S.cashMoves = S.cashMoves.filter((x) => x.id !== m.id); }, 'Silindi'); render();
+    m ? h('button', { class: 'btn danger block', onclick: () => { close(); confirmSheet('Silinsin?', feeRow ? 'Bu köçürmə və onun bank komissiyası silinəcək.' : 'Bu kassa hərəkəti silinəcək.', 'Sil', async () => {
+      await run(async () => { if (feeRow) { const r = await sb.from('expenses').delete().eq('id', feeRow.id); if (r.error) throw r.error; S.expenses = S.expenses.filter((x) => x.id !== feeRow.id); } const { error } = await sb.from('cash_moves').delete().eq('id', m.id); if (error) throw error; S.cashMoves = S.cashMoves.filter((x) => x.id !== m.id); }, 'Silindi'); render();
     }); } }, 'Sil') : null));
 }
 function openAdjust(b) {
