@@ -1384,6 +1384,8 @@ function openSaleDetail(s) {
   const c = saleCalc(s);
   const p = c.product;
   const actual = s.actual_deduction != null;
+  // cancelled or returned with nothing booked: no money is coming, so no payout or profit to show
+  const off = VOID.includes(s.status) && !actual;
   const input = payoutInput(s, c);
   const group = orderLines(s), multi = group.length > 1;
   const onlyThis = h('input', { type: 'checkbox', id: 'onlythis' });
@@ -1414,12 +1416,13 @@ function openSaleDetail(s) {
       c.od ? h('div', { class: 'small muted', style: 'margin-top:6px' }, `Logistika bütün sifariş (${money(c.od.total)}, ${c.od.pkg}) üçün bir dəfə hesablanır.`) : null) : null,
     h('div', { class: 'field' }, h('label', null, 'Status'), h('div', { class: 'status-grid' }, STATUSES.map((st) => h('button', { class: 'chip' + (s.status === st ? ' active' : ''), onclick: () => setStatus(st) }, st))),
       multi ? h('label', { class: 'small', style: 'display:flex;gap:8px;align-items:center;margin-top:8px' }, onlyThis, 'Statusu yalnız bu məhsula tətbiq et (məs. bir məhsul qaytarılıb)') : null),
+    off ? h('div', { class: 'note warn' }, `Sifariş ${s.status === 'Qaytarıldı' ? 'qaytarılıb' : 'ləğv edilib'}. Satışa və qazanca daxil deyil.`) : null,
     h('div', { class: 'breakdown num' },
       h('div', { class: 'line' }, h('span', null, `Satış (${s.qty} × ${money(s.unit_price)})`), h('span', null, money(c.revenue))),
-      h('div', { class: 'line' }, h('span', null, 'Hesaba köçən' + (actual ? ' (faktiki)' : ' (təxmini)')), h('span', null, money(c.payout))),
-      h('div', { class: 'line' }, h('span', { class: 'muted' }, 'Birmarket tutulması'), h('span', { class: 'muted' }, money(c.ded))),
-      h('div', { class: 'line' }, h('span', null, 'Alış dəyəri' + (s.buy_wallet ? ' · ' + (s.buy_wallet === 'cash' ? 'nağddan' : 'bankdan') + ' verilib' : '')), h('span', null, '−' + money(c.cost))),
-      h('div', { class: 'line total' }, h('span', null, 'Xalis qazanc' + (isPaid(s) ? '' : ' (təxmini)')), h('span', { style: 'color:' + (c.profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, money(c.profit)))
+      off ? null : h('div', { class: 'line' }, h('span', null, 'Hesaba köçən' + (actual ? ' (faktiki)' : ' (təxmini)')), h('span', null, money(c.payout))),
+      off ? null : h('div', { class: 'line' }, h('span', { class: 'muted' }, 'Birmarket tutulması'), h('span', { class: 'muted' }, money(c.ded))),
+      h('div', { class: 'line' }, h('span', null, 'Alış dəyəri' + (s.buy_wallet ? ' · ' + (s.buy_wallet === 'cash' ? 'nağddan' : 'bankdan') + ' verilib' : '')), h('span', null, (off ? '' : '−') + money(c.cost))),
+      off ? null : h('div', { class: 'line total' }, h('span', null, 'Xalis qazanc' + (isPaid(s) ? '' : ' (təxmini)')), h('span', { style: 'color:' + (c.profit >= 0 ? 'var(--ok)' : 'var(--bad)') }, money(c.profit)))
     ),
     c.over > 0.1 ? h('div', { class: 'note bad' }, `Birmarket tarifdən ${money(c.over)} artıq tutub (tarifə görə hesaba ${money(round2(c.revenue - c.est))} köçməli idi). Kabinetdə yoxla.`) : null,
     pi ? h('div', { class: 'card', style: 'box-shadow:none;background:var(--bg);margin-bottom:14px' },
@@ -1427,8 +1430,8 @@ function openSaleDetail(s) {
       h('button', { class: 'btn primary block', onclick: () => { close(); openPayoutPrompt(s, 'paid'); } }, 'Pul köçdü')) : null,
     s.payout_date ? h('div', { class: 'note info' }, `Pul köçürülüb: ${fmtDate(s.payout_date)}`) : null,
     s.note ? h('div', { class: 'note info' }, s.note) : null,
-    multi ? (s.status === 'Çatdırıldı' ? h('button', { class: 'btn block', style: 'margin-bottom:10px', onclick: () => { close(); openPayoutPrompt(s, 'paid'); } }, 'Sifariş üzrə köçən pulu yaz / düzəlt') : null) : field('Hesaba köçən pul (faktiki, AZN)', input, 'Kabinetdəki rəqəmi yaz. Boş qalsa, təxmini hesablanır.'),
-    multi ? null : h('div', { class: 'btn-row', style: 'margin-bottom:10px' },
+    multi ? (s.status === 'Çatdırıldı' ? h('button', { class: 'btn block', style: 'margin-bottom:10px', onclick: () => { close(); openPayoutPrompt(s, 'paid'); } }, 'Sifariş üzrə köçən pulu yaz / düzəlt') : null) : off ? null : field('Hesaba köçən pul (faktiki, AZN)', input, 'Kabinetdəki rəqəmi yaz. Boş qalsa, təxmini hesablanır.'),
+    multi || off ? null : h('div', { class: 'btn-row', style: 'margin-bottom:10px' },
       h('button', { class: 'btn primary', onclick: async () => {
         const r = readPayout(input, c);
         if (!r.ok) return toast(r.msg || 'Rəqəm düzgün deyil');
