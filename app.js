@@ -203,7 +203,12 @@ function saleCalc(s) {
 function soldQty(productId) {
   return S.sales.filter((s) => s.product_id === productId && !VOID.includes(s.status)).reduce((t, s) => t + s.qty, 0);
 }
-function stockOf(p) { return (p.purchased_qty || 0) - soldQty(p.id); }
+// cancelled or returned, but the goods are still on their way back: not on the shelf yet
+const isAway = (s) => VOID.includes(s.status) && s.goods_away === true;
+const awayQty = (productId) => S.sales.filter((s) => s.product_id === productId && isAway(s)).reduce((t, s) => t + s.qty, 0);
+// goods_away for a new status: once handed over, they have to travel back first
+const awayFor = (s, st) => !VOID.includes(st) ? null : s && VOID.includes(s.status) ? s.goods_away ?? null : !!s && !isDirect(s) && s.status !== 'Təhvilə hazır';
+function stockOf(p) { return (p.purchased_qty || 0) - soldQty(p.id) - awayQty(p.id); }
 // bought from the wholesaler only when an order comes in: no stock is kept
 const onOrder = (p) => !!p && p.sourcing === 'order';
 const onHand = (p) => onOrder(p) ? 0 : Math.max(0, stockOf(p));
@@ -1237,7 +1242,7 @@ function saleCard(s) {
       h('div', { class: 'item-sub num sale-date' }, fmtDate(s.date) + ' · ' + s.qty + ' əd.'),
       h('div', { class: 'pc-foot' },
         h('div', { class: 'pcard-price' }, h('span', { class: 'item-amount num' }, money(c.revenue)), saleProfitEl(s, c)),
-        h('div', { class: 'pc-pills' }, isDirect(s) ? h('span', { class: 'pill direct' }, 'Əldən') : null, isDirect(s) && !VOID.includes(s.status) ? null : statusPill(s.status), c.over > 0.1 ? h('span', { class: 'pill bad' }, 'Artıq tutulub') : null, pi ? h('span', { class: 'pill pay ' + pi.cls }, pi.text) : null)))
+        h('div', { class: 'pc-pills' }, isDirect(s) ? h('span', { class: 'pill direct' }, 'Əldən') : null, isDirect(s) && !VOID.includes(s.status) ? null : statusPill(s.status), isAway(s) ? h('span', { class: 'pill warn' }, 'Mal qayıdır') : null, c.over > 0.1 ? h('span', { class: 'pill bad' }, 'Artıq tutulub') : null, pi ? h('span', { class: 'pill pay ' + pi.cls }, pi.text) : null)))
   );
 }
 function saleList(list, mode = 'list', opt = {}) {
@@ -1250,7 +1255,7 @@ function saleList(list, mode = 'list', opt = {}) {
       h('div', { class: 'item-main' },
         h('div', { class: 'item-title' }, c.product.name || 'Silinmiş məhsul'),
         h('div', { class: 'item-sub num' }, (opt.noDate ? '' : fmtDate(s.date) + ' · ') + s.qty + ' × ' + money(s.unit_price) + (s.note ? ' · ' + s.note : '')),
-        h('div', { style: 'margin-top:4px;display:flex;gap:6px;flex-wrap:wrap' }, isDirect(s) ? h('span', { class: 'pill direct' }, 'Əldən') : null, isDirect(s) && !VOID.includes(s.status) ? null : statusPill(s.status), s.order_id && orderLines(s).length > 1 ? h('span', { class: 'pill info' }, orderLines(s).length + ' məhsullu sifariş') : null, c.over > 0.1 ? h('span', { class: 'pill bad' }, 'Artıq tutulub') : null, (() => { const pi = payoutInfo(s); return pi ? h('span', { class: 'pill ' + pi.cls }, pi.text) : null; })())
+        h('div', { style: 'margin-top:4px;display:flex;gap:6px;flex-wrap:wrap' }, isDirect(s) ? h('span', { class: 'pill direct' }, 'Əldən') : null, isDirect(s) && !VOID.includes(s.status) ? null : statusPill(s.status), isAway(s) ? h('span', { class: 'pill warn' }, 'Mal qayıdır') : null, s.order_id && orderLines(s).length > 1 ? h('span', { class: 'pill info' }, orderLines(s).length + ' məhsullu sifariş') : null, c.over > 0.1 ? h('span', { class: 'pill bad' }, 'Artıq tutulub') : null, (() => { const pi = payoutInfo(s); return pi ? h('span', { class: 'pill ' + pi.cls }, pi.text) : null; })())
       ),
       h('div', { class: 'item-right' },
         h('div', { class: 'item-amount num' }, money(c.revenue)),
@@ -1395,10 +1400,14 @@ function openSaleDetail(s) {
     if (st === 'Çatdırıldı' && s.status !== 'Çatdırıldı' && targets.length === group.length) { close(); openPayoutPrompt(s, 'deliver'); return; }
     await run(async () => {
       for (const x of targets) {
-        const patch = { status: st, delivered_date: st === 'Çatdırıldı' ? (x.delivered_date || localISO()) : x.delivered_date, payout_date: st === 'Çatdırıldı' ? x.payout_date : null };
+        const patch = { status: st, delivered_date: st === 'Çatdırıldı' ? (x.delivered_date || localISO()) : x.delivered_date, payout_date: st === 'Çatdırıldı' ? x.payout_date : null, goods_away: awayFor(x, st) };
         const { error } = await sb.from('sales').update(patch).eq('id', x.id); if (error) throw error; Object.assign(x, patch);
       }
     }, 'Status: ' + st + (targets.length > 1 ? ` (${targets.length} məhsul)` : ''));
+    close(); render();
+  };
+  const setAway = async (v) => {
+    await run(async () => { const { error } = await sb.from('sales').update({ goods_away: v }).eq('id', s.id); if (error) throw error; s.goods_away = v; }, v ? 'Mal anbardan çıxarıldı' : `Mal anbara qayıtdı: +${s.qty} əd.`);
     close(); render();
   };
   const addToOrder = async () => {
@@ -1417,6 +1426,10 @@ function openSaleDetail(s) {
     h('div', { class: 'field' }, h('label', null, 'Status'), h('div', { class: 'status-grid' }, STATUSES.map((st) => h('button', { class: 'chip' + (s.status === st ? ' active' : ''), onclick: () => setStatus(st) }, st))),
       multi ? h('label', { class: 'small', style: 'display:flex;gap:8px;align-items:center;margin-top:8px' }, onlyThis, 'Statusu yalnız bu məhsula tətbiq et (məs. bir məhsul qaytarılıb)') : null),
     off ? h('div', { class: 'note warn' }, `Sifariş ${s.status === 'Qaytarıldı' ? 'qaytarılıb' : 'ləğv edilib'}. Satışa və qazanca daxil deyil.`) : null,
+    VOID.includes(s.status) && !onOrder(p) ? h('div', { class: 'card', style: 'box-shadow:none;background:var(--bg);margin-bottom:14px' },
+      h('div', { style: 'font-weight:700' }, isAway(s) ? 'Mal hələ qayıtmayıb' : 'Mal anbardadır'),
+      h('div', { class: 'small muted', style: 'margin:2px 0 10px' }, isAway(s) ? 'Anbarda sayılmır. Əlinə çatanda düyməni bas.' : 'Anbar sayına daxildir.'),
+      h('button', { class: 'btn block' + (isAway(s) ? ' primary' : ''), onclick: () => setAway(!isAway(s)) }, isAway(s) ? 'Mal qayıtdı' : 'Hələ qayıtmayıb')) : null,
     h('div', { class: 'breakdown num' },
       h('div', { class: 'line' }, h('span', null, `Satış (${s.qty} × ${money(s.unit_price)})`), h('span', null, money(c.revenue))),
       off ? null : h('div', { class: 'line' }, h('span', null, 'Hesaba köçən' + (actual ? ' (faktiki)' : ' (təxmini)')), h('span', null, money(c.payout))),
@@ -1520,7 +1533,7 @@ function openSaleSheet(existing, orderFrom) {
       return;
     }
     const p = st.product;
-    const stock = stockOf(p) + (existing && existing.product_id === p.id && !VOID.includes(existing.status) ? existing.qty : 0);
+    const stock = stockOf(p) + (existing && existing.product_id === p.id && (!VOID.includes(existing.status) || isAway(existing)) ? existing.qty : 0);
     const qtyInput = h('input', { type: 'number', inputmode: 'numeric', min: '1', value: st.qty, 'aria-label': 'Say' });
     const priceInput = h('input', { class: 'input', inputmode: 'decimal', value: String(st.price ?? '').replace('.', ',') });
     const preview = h('div');
@@ -1578,7 +1591,7 @@ function openSaleSheet(existing, orderFrom) {
       if (another && !st.orderId) st.orderId = crypto.randomUUID();
       const row = { order_id: st.orderId || null, unit_cost: onOrder(p) ? round2(st.buyCost || 0) : existing && existing.product_id === p.id && existing.unit_cost != null ? existing.unit_cost : (Number(p.purchase_price) || 0), buy_wallet: onOrder(p) ? st.buyWallet || null : existing ? existing.buy_wallet ?? null : null, product_id: p.id, qty: st.qty, unit_price: round2(st.price), payment_method: st.method, status: st.status, date: st.date || localISO(), note: st.note.trim() || null,
         delivered_date: st.status === 'Çatdırıldı' ? (existing?.delivered_date || localISO()) : (existing?.delivered_date ?? null),
-        payout_date: st.status === 'Çatdırıldı' ? (existing?.payout_date ?? null) : null, channel: st.channel };
+        payout_date: st.status === 'Çatdırıldı' ? (existing?.payout_date ?? null) : null, channel: st.channel, goods_away: st.channel === 'direct' ? null : awayFor(existing, st.status) };
       if (st.channel === 'direct') {
         const back = existing && isDirect(existing) && VOID.includes(existing.status);
         Object.assign(row, { order_id: null, actual_deduction: 0, status: back ? existing.status : 'Çatdırıldı', delivered_date: row.date, payout_date: back ? null : row.date });
@@ -2357,8 +2370,8 @@ function stockMoves() {
     else out.push({ date: x.date, at: x.created_at, p, qty: x.qty, kind: 'in', title: 'Mal gəldi', sub: money(x.unit_cost) + ' / əd. · ' + WLABEL[x.wallet || 'bank'], ref: x });
   }
   for (const s of S.sales) {
-    if (!ids.has(s.product_id) || VOID.includes(s.status)) continue;
-    out.push({ date: s.date, at: s.created_at, p: productById(s.product_id), qty: -s.qty, kind: 'out', title: isDirect(s) ? 'Əldən satıldı' : 'Satıldı · Birmarket', sub: money(s.unit_price) + ' / əd. · ' + s.status, ref: s });
+    if (!ids.has(s.product_id) || (VOID.includes(s.status) && !isAway(s))) continue;
+    out.push({ date: s.date, at: s.created_at, p: productById(s.product_id), qty: -s.qty, kind: 'out', title: isAway(s) ? 'Geri qayıdır · Birmarket' : isDirect(s) ? 'Əldən satıldı' : 'Satıldı · Birmarket', sub: money(s.unit_price) + ' / əd. · ' + s.status, ref: s });
   }
   return out.sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.at || '').localeCompare(String(a.at || '')));
 }
