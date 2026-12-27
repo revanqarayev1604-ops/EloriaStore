@@ -296,13 +296,18 @@ async function backfillThumbs() {
   } finally { thumbsRunning = false; }
   if (done && !$sheet.childElementCount) render();
 }
-/* payout countdown: Birmarket transfers within N business days (Mon–Fri) after delivery */
+/* payout countdown: Birmarket transfers within N business days (Mon–Fri, minus Azerbaijan's holidays) after delivery */
+// same date every year
+const HOLIDAYS_FIXED = new Set(['01-01', '01-02', '01-20', '03-08', '03-20', '03-21', '03-22', '03-23', '03-24', '05-09', '05-28', '06-15', '06-26', '11-08', '11-09', '12-31']);
+// Ramazan, Qurban and moved rest days: announced each December for the next year (sosial.gov.az, five-day week). 2027 gives the official 241 working days.
+const HOLIDAYS_YEAR = new Set(['2027-01-04', '2027-03-09', '2027-03-10', '2027-03-25', '2027-03-26', '2027-05-10', '2027-05-16', '2027-05-17', '2027-05-18', '2027-06-28']);
+const isWorkday = (d) => { const iso = localISO(d), w = d.getDay(); return w !== 0 && w !== 6 && !HOLIDAYS_FIXED.has(iso.slice(5)) && !HOLIDAYS_YEAR.has(iso); };
 const payoutDays = () => Number(S.settings?.payout_business_days ?? 5);
-function addBusinessDays(iso, n) { const d = parseISO(iso); let left = n; while (left > 0) { d.setDate(d.getDate() + 1); const w = d.getDay(); if (w !== 0 && w !== 6) left--; } return localISO(d); }
+function addBusinessDays(iso, n) { const d = parseISO(iso); let left = n; while (left > 0) { d.setDate(d.getDate() + 1); if (isWorkday(d)) left--; } return localISO(d); }
 function businessDaysUntil(fromIso, toIso) {
   if (toIso === fromIso) return 0;
   const sign = toIso > fromIso ? 1 : -1; let a = parseISO(sign > 0 ? fromIso : toIso); const b = sign > 0 ? toIso : fromIso; let n = 0;
-  while (localISO(a) < b) { a.setDate(a.getDate() + 1); const w = a.getDay(); if (w !== 0 && w !== 6) n++; }
+  while (localISO(a) < b) { a.setDate(a.getDate() + 1); if (isWorkday(a)) n++; }
   return n * sign;
 }
 function awaitingPayout(s) { return s.status === 'Çatdırıldı' && !s.payout_date; }
@@ -310,10 +315,12 @@ function payoutInfo(s) {
   if (!awaitingPayout(s)) return null;
   const due = addBusinessDays(s.delivered_date || s.date, payoutDays());
   const left = businessDaysUntil(localISO(), due);
+  const tmr = parseISO(localISO()); tmr.setDate(tmr.getDate() + 1);
   let text, cls;
-  if (left > 1) { text = `Ödənişə ${left} iş günü`; cls = 'info'; }
+  if (left > 1 || (left === 1 && due !== localISO(tmr))) { text = `Ödənişə ${left} iş günü`; cls = 'info'; }
   else if (left === 1) { text = 'Ödəniş sabah'; cls = 'warn'; }
-  else if (left === 0) { text = 'Ödəniş bu gün'; cls = 'warn'; }
+  else if (due === localISO()) { text = 'Ödəniş bu gün'; cls = 'warn'; }
+  else if (left === 0) { text = 'Ödəniş gözlənilir'; cls = 'warn'; } // due day passed, only days off since
   else { text = `Ödəniş ${-left} iş günü gecikir`; cls = 'bad'; }
   return { due, left, text, cls };
 }
