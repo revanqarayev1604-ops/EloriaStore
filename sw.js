@@ -1,4 +1,4 @@
-const CACHE = 'satici-v84';
+const CACHE = 'satici-v85';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'vendor/supabase.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())); });
 const IMG = 'eloria-img-v1';
@@ -22,3 +22,10 @@ self.addEventListener('fetch', (e) => {
 
 // keep the photo store small: at most 300 pictures, oldest out first
 function trimImages() { caches.open(IMG).then((c) => c.keys().then((ks) => { if (ks.length > 300) return Promise.all(ks.slice(0, ks.length - 300).map((k) => c.delete(k))); })); }
+
+// price-drop notices from the server; a tap opens the product on Birmarket
+self.addEventListener('push', (e) => {
+  let d = {}; try { d = e.data.json(); } catch { /* empty message */ }
+  e.waitUntil(self.registration.showNotification(d.title || 'EloriaStore', { body: d.body || '', tag: d.tag, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', data: { url: d.url } }));
+});
+self.addEventListener('notificationclick', (e) => { e.notification.close(); e.waitUntil(self.clients.openWindow(e.notification.data?.url || './')); });

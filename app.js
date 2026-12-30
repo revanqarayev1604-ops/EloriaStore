@@ -72,6 +72,51 @@ function themeCard(bare) {
     h('div', { class: 'small muted', style: 'margin-top:8px' }, 'Avtomatik: telefonun və ya kompüterin gecə/gündüz rejiminə uyğun dəyişir.'));
 }
 
+/* ---------- price-drop notifications (Birmarket) ---------- */
+const PUSH_OK = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const watchCall = async (action, extra) => {
+  const { data, error } = await sb.functions.invoke('price-watch', { body: { action, ...extra } });
+  if (error) { let m = ''; try { m = (await error.context.json()).error; } catch { /* no details */ } throw new Error(m || 'Server cavab vermədi, bir az sonra yenidən yoxla'); }
+  return data;
+};
+const pushSub = async () => (await navigator.serviceWorker.ready).pushManager.getSubscription();
+async function pushOn() {
+  if (await Notification.requestPermission() !== 'granted') throw new Error('Bildirişə icazə verilmədi. Telefonun ayarlarından bu tətbiq üçün bildirişi aç.');
+  const { key } = await watchCall('key');
+  const raw = Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw });
+  await watchCall('subscribe', { sub: sub.toJSON() });
+}
+async function pushOff() {
+  const sub = await pushSub(); if (!sub) return;
+  await watchCall('unsubscribe', { endpoint: sub.endpoint }); await sub.unsubscribe();
+}
+// the phone may renew its address by itself: tell the server the current one on every start
+async function pushSync() {
+  try { if (PUSH_OK && Notification.permission === 'granted') { const sub = await pushSub(); if (sub) await watchCall('subscribe', { sub: sub.toJSON() }); } } catch { /* next start tries again */ }
+}
+function pushCard() {
+  const body = h('div', null);
+  const act = (fn, msg) => async (e) => { e.target.disabled = true; try { await fn(); toast(msg); } catch (x) { toast(errText(x)); } draw(); };
+  const draw = async () => {
+    if (!PUSH_OK) { body.replaceChildren(h('div', { class: 'small muted' }, 'Bu brauzerdə bildiriş işləmir. iPhone-da tətbiqi ana ekrana əlavə et və oradan aç.')); return; }
+    const on = Notification.permission === 'granted' && !!(await pushSub().catch(() => null));
+    body.replaceChildren(on
+      ? h('div', { class: 'btn-row' },
+        h('button', { class: 'btn', onclick: act(() => watchCall('test'), 'Sınaq göndərildi') }, 'Sınaq göndər'),
+        h('button', { class: 'btn', onclick: act(pushOff, 'Bildirişlər söndürüldü') }, 'Söndür'))
+      : h('button', { class: 'btn primary block', onclick: act(pushOn, 'Bildirişlər açıldı') }, 'Bildirişləri aç'));
+  };
+  const last = h('div', { class: 'small muted', style: 'margin-top:10px' });
+  watchCall('status').then((s) => { if (s.at) last.textContent = `Son yoxlama: ${fmtDate(localISO(new Date(s.at)))} ${new Date(s.at).toTimeString().slice(0, 5)} · ${s.count ? s.count + ' mal' : 'Birmarket oxunmadı'}`; }).catch(() => {});
+  draw();
+  return h('div', { class: 'card section' },
+    h('div', { class: 'section-title' }, 'Qiymət bildirişi'),
+    h('div', { class: 'small muted', style: 'margin:-4px 0 12px' }, 'Birmarketdə rəqib sənin malının qiymətini 1 qəpik belə endirsə, telefona bildiriş gəlir. Gündə 2 dəfə yoxlanır: 10:00 və 18:00.'),
+    body, last);
+}
+
 /* ---------- helpers ---------- */
 const $app = document.getElementById('app');
 const $sheet = document.getElementById('sheet-root');
@@ -2940,7 +2985,7 @@ function viewSettings() {
   const content = tab === 'users' ? [membersCard(), activityCard()]
     : tab === 'tariffs' ? [tariffCard]
     : tab === 'data' ? [backupsCard(), csvCard]
-    : [themeCard(), catCard, accountCard];
+    : [themeCard(), pushCard(), catCard, accountCard];
   return h('div', null, topbar('Ayarlar'),
     h('div', { class: 'seg seg-wide set-tabs' }, tabs.map(([id, l]) => h('button', { class: tab === id ? 'active' : '', onclick: () => { S.setTab = id; render(); } }, l))),
     content);
@@ -2991,6 +3036,7 @@ async function bootInner() {
   if (['panel', 'orders', 'products', 'expenses', 'cash', 'stock', 'report', 'calc', 'settings', 'more'].includes(hv)) S.view = hv;
   render();
   setTimeout(backfillThumbs, 1500);
+  setTimeout(pushSync, 3000);
 }
 let recovering = false;
 sb.auth.onAuthStateChange((event, session) => {
